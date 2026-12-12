@@ -149,12 +149,13 @@ pub(crate) fn recover(
             }
             let priors = hints(context, refined.f);
             for (mi, model) in MODELS.into_iter().enumerate() {
-                if Instant::now() >= deadline {
+                if crate::cancellation::cancelled() || Instant::now() >= deadline {
                     break 'candidates;
                 }
                 let llr = likelihoods(band, refined.f, refined.dt, model);
                 for prior in std::iter::once(None).chain(priors.iter().map(Some)) {
-                    if Instant::now() >= deadline
+                    if crate::cancellation::cancelled()
+                        || Instant::now() >= deadline
                         || report.fec_calls >= MAX_FEC
                         || report.fec_calls - initial_calls >= 320
                     {
@@ -185,7 +186,7 @@ pub(crate) fn recover(
                         report.polar_rejected_rows += 1;
                         continue;
                     }
-                    if Instant::now() >= deadline {
+                    if crate::cancellation::cancelled() || Instant::now() >= deadline {
                         break 'candidates;
                     }
                     emit(&StreamDecodedMessage {

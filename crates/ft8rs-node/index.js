@@ -66,7 +66,7 @@ class DecoderPool {
     this.#lanes = Array(threads).fill(null);
   }
 
-  beginDecodeSession({ sessionId, slotUtcSeconds, ...settings }) {
+  beginDecodeSession({ sessionId, slotUtcSeconds, stageTimeoutMs = 0, ...settings }) {
     if (!this.#native) throw new Error('pool closed');
     if (typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 63) {
       throw new TypeError('expected a sessionId of 1..63 characters');
@@ -79,11 +79,14 @@ class DecoderPool {
       throw new RangeError('slotUtcSeconds must be aligned to a 15-second UTC slot');
     }
     const config = decoderConfig(settings);
+    if (!Number.isInteger(stageTimeoutMs) || stageTimeoutMs < 0 || stageTimeoutMs > 2147483647) {
+      throw new RangeError('invalid stageTimeoutMs');
+    }
     if (this.#lanes.includes(sessionId)) throw new Error('sessionId already active');
     const lane = this.#lanes.indexOf(null);
     if (lane < 0) throw new Error('decoder pool busy');
     this.#lanes[lane] = sessionId;
-    return new Session(this.#native, lane, { config, slotUtcSeconds }, () => {
+    return new Session(this.#native, lane, { config, slotUtcSeconds, stageTimeoutMs }, () => {
       this.#lanes[lane] = null;
     });
   }
@@ -111,6 +114,8 @@ class Session {
   #release;
   #busy = false;
   #previous = 0;
+  #job;
+  #failure;
 
   constructor(native, lane, options, release) {
     this.#native = native;
@@ -121,6 +126,17 @@ class Session {
 
   isStageDuplicate(stage) {
     return this.#previous !== 0 && stage === this.#previous;
+  }
+
+  cancel() {
+    if (!this.#release) return;
+    this.#abort(Object.assign(new Error('decode cancelled'), { code: 'FT8RS_CANCELLED' }));
+    if (!this.#busy) this.endDecodeSession();
+  }
+
+  #abort(reason) {
+    this.#failure ??= reason;
+    this.#job?.cancel();
   }
 
   async decodeStage(audio, stage, onMessage) {
@@ -137,25 +153,31 @@ class Session {
     if (onMessage !== undefined && typeof onMessage !== 'function') throw new TypeError('expected onMessage function');
     const newMessages = [];
     this.#busy = true;
+    let timer;
     try {
       const result = await new Promise((resolve, reject) => {
         // Wait for the native completion marker even if a user callback throws.
         // Releasing this lane earlier would race its next session.
-        let failure;
-        this.#native.submit(this.#lane, stage, audio, this.#previous ? null : this.#options, (err, event) => {
+        this.#job = this.#native.submit(this.#lane, stage, audio, this.#previous ? null : this.#options, (err, event) => {
+          if (this.#failure) {
+            if (err || !event.message) reject(this.#failure);
+            return;
+          }
           if (err) return reject(err);
           if (!event.message) {
-            if (failure) return reject(failure);
             return resolve({ stage, newMessages, processingTimeMs: event.processingTimeMs, skipped: false });
           }
-          if (failure) return;
           newMessages.push(event.message);
           try {
             onMessage?.(event.message);
           } catch (error) {
-            failure = error || new Error('onMessage failed');
+            this.#abort(error || new Error('onMessage failed'));
           }
         });
+        if (this.#options.stageTimeoutMs) {
+          timer = setTimeout(() => this.#abort(Object.assign(new Error('decode timed out'),
+            { code: 'FT8RS_TIMEOUT' })), this.#options.stageTimeoutMs);
+        }
       });
       this.#previous = stage;
       return result;
@@ -164,6 +186,8 @@ class Session {
       this.#release = null;
       throw error;
     } finally {
+      clearTimeout(timer);
+      this.#job = undefined;
       this.#busy = false;
     }
   }

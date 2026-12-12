@@ -134,7 +134,7 @@ pub(crate) fn recover_drift(
         }
         let deadline = budget.deadline;
         let solve = |offset: i32| {
-            if Instant::now() >= deadline {
+            if crate::cancellation::cancelled() || Instant::now() >= deadline {
                 return None;
             }
             let (coarse_rate, cache_base) = if coarse > 0.0 { (30, 0) } else { (-30, 9) };
@@ -155,7 +155,10 @@ pub(crate) fn recover_drift(
                     .map(|&offset| {
                         (
                             offset,
-                            std::thread::Builder::new().spawn_scoped(scope, move || solve(offset)),
+                            std::thread::Builder::new().spawn_scoped(
+                                scope,
+                                crate::cancellation::inherit(move || solve(offset)),
+                            ),
                         )
                     })
                     .collect();

@@ -412,6 +412,9 @@ impl StreamDecodeSession {
             .resize(state.early_results.len(), false);
         let lrefinedt = self.params.ndepth > 2;
         for (idx, d) in state.early_results.iter().enumerate() {
+            if crate::cancellation::cancelled() {
+                break;
+            }
             if d.dt < 0.396 {
                 let mut itone = [0i32; 79];
                 itone.copy_from_slice(&d.itone[..79]);
@@ -549,13 +552,19 @@ impl StreamDecodeSession {
         mut on_decode: impl FnMut(&StreamDecodedWithProvenance) -> Result<(), String>,
     ) -> Result<Option<FinalSlotWork>, String> {
         let deadline = recovery.deadline.or(self.search_deadline);
-        let within_budget = || deadline.is_none_or(|deadline| Instant::now() < deadline);
+        let within_budget = || {
+            !crate::cancellation::cancelled()
+                && deadline.is_none_or(|deadline| Instant::now() < deadline)
+        };
         fill_dd0_from_samples(samples, &mut state.dd0);
         dd0_partial_nzhsym_into(&state.dd0, 50, &mut state.work);
         if !self.params.nagain {
             let clean_prefix = (47 * NZHSYM_STRIDE).min(NMAX);
             state.work[..clean_prefix].copy_from_slice(&state.dd1[..clean_prefix]);
             for (idx, d) in state.early_results.iter().enumerate() {
+                if crate::cancellation::cancelled() {
+                    break;
+                }
                 if !state.early_subtracted.get(idx).copied().unwrap_or(false) {
                     let mut itone = [0i32; 79];
                     itone.copy_from_slice(&d.itone[..79]);
@@ -626,6 +635,9 @@ impl StreamDecodeSession {
         let mut missed = Vec::new();
         if let Some(cache) = &cache {
             for entry in &ap_candidates {
+                if crate::cancellation::cancelled() {
+                    break;
+                }
                 let (result, recovery) = decode_a7_from_saved_entry_with_adapter_retries(
                     cache,
                     entry,
@@ -826,7 +838,10 @@ impl StreamDecodeSession {
         deadline: Option<Instant>,
         on_decode: &mut impl FnMut(&StreamDecodedWithProvenance) -> Result<(), String>,
     ) -> Result<(), String> {
-        let within_budget = || deadline.is_none_or(|deadline| Instant::now() < deadline);
+        let within_budget = || {
+            !crate::cancellation::cancelled()
+                && deadline.is_none_or(|deadline| Instant::now() < deadline)
+        };
         let Some(timestamp) = state.timestamp.as_ref().filter(|_| within_budget()) else {
             return Ok(());
         };

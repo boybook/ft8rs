@@ -215,7 +215,7 @@ where
             let tx = tx.clone();
             let request = &request;
             let residual = &residual;
-            scope.spawn(move || {
+            crate::cancellation::spawn(scope, move || {
                 for id in (worker..request.plan.foci.len()).step_by(workers) {
                     if budget_expired(request.config, request.started.elapsed()) {
                         let _ = tx.send(RecoveryEvent::Skipped);

@@ -48,6 +48,9 @@ jobs:
           node-version: 22
       - run: node scripts/check-release.js
       - run: rustup default stable
+      - name: Test Rust panic recovery
+        if: matrix.target == 'linux-x64'
+        run: cargo test --locked --profile node-fast -p ft8rs-node --lib
       - name: Build portable native addon
         # Override the desktop app's x86-64-v3 rustflags for npm consumers.
         env:

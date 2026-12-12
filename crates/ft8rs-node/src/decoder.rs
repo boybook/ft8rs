@@ -1,5 +1,6 @@
 use super::{Config, Message, Options};
 use ft8rs::{
+    cancellation::Cancellation,
     decode::lib_jtdx::searchcalls::initialize_allcall7,
     stream::{
         profile::{ProfileSlotState, ProfileStreamDecodeSession},
@@ -50,6 +51,7 @@ pub(super) struct Receiver {
     slot: Option<Slot>,
     previous: u32,
     samples: usize,
+    last_job: Cancellation,
 }
 
 impl Receiver {
@@ -73,6 +75,7 @@ impl Receiver {
         // Do not let incomplete, replayed or unrelated slots seed a new stream.
         if let Some(old) = current {
             if config.stream_id.is_some()
+                && !old.last_job.is_cancelled()
                 && old.config == config
                 && old.previous == 50
                 && old.timestamp.add_seconds(15) == timestamp
@@ -108,6 +111,7 @@ impl Receiver {
             slot: None,
             previous: 0,
             samples: 0,
+            last_job: Cancellation::default(),
         });
         Ok(())
     }
@@ -117,6 +121,7 @@ impl Receiver {
         start: Option<Options>,
         stage: u32,
         audio: &[f32],
+        token: &Cancellation,
         mut emit: impl FnMut(&StreamDecodedWithProvenance) -> Result<(), String>,
     ) -> Result<(), String> {
         if audio.iter().any(|x| !x.is_finite() || x.abs() > 1.0) {
@@ -126,6 +131,7 @@ impl Receiver {
             Self::start(current, options)?;
         }
         let this = current.as_mut().ok_or("session not started")?;
+        this.last_job = token.clone();
         if !matches!(stage, 41 | 47 | 50) || stage <= this.previous || audio.len() < this.samples {
             return Err("invalid stage or decreasing PCM window".into());
         }
@@ -148,6 +154,9 @@ impl Receiver {
                 },
             );
         }
+        if token.is_cancelled() {
+            return Err("decode cancelled".into());
+        }
         if this.previous < 47 && stage >= 47 {
             match (&mut this.decoder, this.slot.as_mut()) {
                 (ProfileStreamDecodeSession::Wsjtx(d), Some(Slot::Classic(s))) => {
@@ -156,6 +165,9 @@ impl Receiver {
                 (d, Some(Slot::Profile(s))) => d.subtract_slot_nzhsym47(s, audio),
                 _ => return Err("missing early state".into()),
             }
+        }
+        if token.is_cancelled() {
+            return Err("decode cancelled".into());
         }
         if stage == 50 {
             match (&mut this.decoder, this.slot.take()) {

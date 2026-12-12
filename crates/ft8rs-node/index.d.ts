@@ -7,6 +7,8 @@ interface BaseOptions {
   /** Unix seconds at a UTC slot boundary, not HHMMSS or milliseconds. */
   slotUtcSeconds: number;
   decodeDepth?: 1 | 2 | 3;
+  /** Per-stage cooperative timeout in ms. Zero disables the limit. */
+  stageTimeoutMs?: number;
   myCall?: string;
   dxCall?: string;
   dxGrid?: string;
@@ -47,6 +49,8 @@ export interface StageResult {
 
 export interface DecodeSession {
   isStageDuplicate(stage: DecodeStage): boolean;
+  /** Terminal. Suppresses pending callbacks; await the active job before reusing a lane. */
+  cancel(): void;
   /** Cumulative normalized 12 kHz mono PCM from slot start. */
   decodeStage(audio: Float32Array, stage: DecodeStage, onMessage?: (row: Message) => void): Promise<StageResult>;
   endDecodeSession(): void;

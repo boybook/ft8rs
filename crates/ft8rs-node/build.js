@@ -5,7 +5,7 @@ const { copyFileSync, mkdirSync } = require('node:fs');
 const path = require('node:path');
 
 const output = execFileSync('cargo', [
-  'build', '--locked', '--profile', process.argv[2] ?? 'release',
+  'build', '--locked', '--profile', `node-${process.argv[2] ?? 'release'}`,
   '-p', 'ft8rs-node', '--message-format=json-render-diagnostics',
 ], { cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
 const lib = output.trim().split('\n').map(line => JSON.parse(line))

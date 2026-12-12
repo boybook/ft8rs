@@ -62,7 +62,7 @@ pub(super) fn fit_message(audio: &[f64], row: &Row, deadline: Instant) -> Option
     };
     let mut best = (0.0, row.f, row.dt);
     for df in -40..=40 {
-        if Instant::now() >= deadline {
+        if crate::cancellation::cancelled() || Instant::now() >= deadline {
             return None;
         }
         for dt in -4..=4 {

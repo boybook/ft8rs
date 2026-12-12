@@ -219,7 +219,10 @@ pub(in crate::decode::lib_wsjtx_plus::ft8_decode) fn run(
     deadline: Option<std::time::Instant>,
     mut emit: impl FnMut(Ft8bResult, f64) -> Result<(), String>,
 ) -> Result<(), String> {
-    let within_budget = || deadline.is_none_or(|deadline| std::time::Instant::now() < deadline);
+    let within_budget = || {
+        !crate::cancellation::cancelled()
+            && deadline.is_none_or(|deadline| std::time::Instant::now() < deadline)
+    };
     if peaks.is_empty() || !within_budget() {
         return Ok(());
     }
@@ -238,7 +241,7 @@ pub(in crate::decode::lib_wsjtx_plus::ft8_decode) fn run(
         let mut tasks = Vec::new();
         for chunk in peaks.chunks(peaks.len().div_ceil(workers)) {
             let inputs = &inputs;
-            tasks.push(scope.spawn(move || {
+            tasks.push(crate::cancellation::spawn(scope, move || {
                 let mut workspace = create_decode_workspace();
                 chunk
                     .iter()
@@ -277,7 +280,7 @@ pub(in crate::decode::lib_wsjtx_plus::ft8_decode) fn run(
             queues.push((send, receive));
             let inputs = &inputs;
             let book = book.as_ref().map(HashCallBook::clone_book);
-            scope.spawn(move || {
+            crate::cancellation::spawn(scope, move || {
                 let mut workspace = create_decode_workspace();
                 let mut loaded_bin = None;
                 while let Ok(batch) = jobs.recv() {

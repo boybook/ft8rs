@@ -193,7 +193,10 @@ impl JtdxStreamDecodeSession {
         deadline: Option<std::time::Instant>,
         mut on_decode: impl FnMut(&StreamDecodedWithProvenance, HistoryHints) -> Result<(), String>,
     ) -> Result<Vec<StreamDecodedMessage>, String> {
-        let within_budget = || deadline.is_none_or(|deadline| std::time::Instant::now() < deadline);
+        let within_budget = || {
+            !crate::cancellation::cancelled()
+                && deadline.is_none_or(|deadline| std::time::Instant::now() < deadline)
+        };
         self.last_provenance.clear();
         self._state.dd8.fill(0.0);
         for (dst, src) in self._state.dd8.iter_mut().zip(samples.iter().copied()) {

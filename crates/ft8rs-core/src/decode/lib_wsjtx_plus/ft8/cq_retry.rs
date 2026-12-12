@@ -20,7 +20,8 @@ pub(in crate::decode::lib_wsjtx_plus::ft8_decode) fn run(
     deadline: Option<Instant>,
     mut emit: impl FnMut(Ft8bResult, f64) -> Result<(), String>,
 ) -> Result<(), String> {
-    let within_budget = || deadline.is_none_or(|end| Instant::now() < end);
+    let within_budget =
+        || !crate::cancellation::cancelled() && deadline.is_none_or(|end| Instant::now() < end);
     let mut workspace = create_decode_workspace();
     let mut fft = SymbolFft::new();
     let mut candidates = Vec::new();

@@ -317,9 +317,10 @@ fn decode_from_f64(
     // WSJT-X sync8 refreshes sbase for each pass on the current residual.
     let mut sbase: Vec<f64> = Vec::new();
     let within_budget = || {
-        options
-            .search_deadline
-            .is_none_or(|deadline| std::time::Instant::now() < deadline)
+        !crate::cancellation::cancelled()
+            && options
+                .search_deadline
+                .is_none_or(|deadline| std::time::Instant::now() < deadline)
     };
     'passes: for pass_idx in 0..max_passes {
         if !within_budget() {
@@ -478,7 +479,8 @@ impl FinalRetry {
         candidates
             .into_iter()
             .take_while(move |_| {
-                deadline.is_none_or(|deadline| std::time::Instant::now() < deadline)
+                !crate::cancellation::cancelled()
+                    && deadline.is_none_or(|deadline| std::time::Instant::now() < deadline)
             })
             .filter_map(move |candidate| {
                 let row = retry_ft8b(

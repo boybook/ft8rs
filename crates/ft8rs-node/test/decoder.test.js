@@ -17,6 +17,36 @@ const expectedJtdx = reference.filter(row => row[5].split('|').includes('J')).ma
 const options = { sessionId: 'a', slotUtcSeconds: Date.UTC(2021, 6, 3, 13, 34, 30) / 1000 };
 const lengths = { 41: 141600, 47: 162000, 50: 176400 };
 
+for (const profile of ['wsjtx', 'wsjtx-plus', 'jtdx', 'hybrid', 'dx']) {
+  test(`${profile} cancellation suppresses further callbacks and drains before reuse`, async () => {
+    const pool = new DecoderPool();
+    const s = pool.beginDecodeSession({ ...options, profile, ...(profile === 'dx' && { dxCall: 'F5RXL' }) });
+    let rows = 0;
+    await assert.rejects(s.decodeStage(pcm, 50, () => {
+      rows++;
+      s.cancel();
+      s.cancel();
+      assert.throws(() => pool.close(), /active/);
+    }), { code: 'FT8RS_CANCELLED' });
+    assert.equal(rows, 1);
+    await assert.rejects(s.decodeStage(pcm, 50), /ended/);
+    assert.deepEqual((await pool.decode(new Float32Array(180000), options)).newMessages, []);
+    pool.close();
+  });
+}
+
+test('timeout and cancellation affect only the reserved lane', async () => {
+  const pool = new DecoderPool({ threads: 2 });
+  const idle = pool.beginDecodeSession(options);
+  idle.cancel();
+  await assert.rejects(idle.decodeStage(pcm, 41), /ended/);
+  const slow = pool.decode(pcm, { ...options, profile: 'hybrid', stageTimeoutMs: 10 });
+  const other = pool.decode(pcm, { ...options, sessionId: 'b' });
+  await assert.rejects(slow, { code: 'FT8RS_TIMEOUT' });
+  assert.deepEqual((await other).newMessages.map(row => row.text).sort(), expected);
+  pool.close();
+});
+
 test('pool and session management is synchronous; DSP methods always return promises', async () => {
   assert.throws(() => new DecoderPool({ threads: 1.5 }), /threads/);
   const pool = new DecoderPool();

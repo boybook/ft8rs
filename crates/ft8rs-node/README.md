@@ -59,6 +59,7 @@ async function receive(slotUtcSeconds, getWindow, publish) {
 | `session.decodeStage(pcm, stage, onMessage?)` | Promise. Run DSP on the reserved lane. Repeated stages resolve with `skipped: true`. |
 | `pool.decode(pcm, options, onMessage?)` | Promise. One-shot N50 with prerequisites and automatic session release. |
 | `session.endDecodeSession()` | Synchronous. Release a lane; throws during a running stage. |
+| `session.cancel()` | Synchronous, idempotent and terminal. Suppress pending callbacks and request cooperative cancellation. |
 | `pool.close()` | Synchronous. Disconnect idle lanes without joining; throws if a session remains reserved. |
 
 The caller supplies **12 kHz mono Float32Array**, finite values in [-1,1],
@@ -121,4 +122,12 @@ normalized settings (including target and frequency). Change the ID when
 retuning. A multi-lane pool does not promise affinity between slots; use a
 single lane per receiver for continuity.
 
-No FT4, transmit or cancellation of running jobs.
+`stageTimeoutMs` (default 0, disabled) uses a JS timer and the same cancellation
+path. The active Promise rejects with `FT8RS_CANCELLED` or `FT8RS_TIMEOUT` after
+draining. Await it before reusing a lane. Checks occur between passes, candidates
+and recovery steps, not inside every FFT. There is no hard kill or rollback of
+already delivered rows. The npm build uses `node-release` / `node-fast` with
+unwinding: a caught Rust panic rejects the job and discards its receiver. This
+cannot isolate aborts, memory exhaustion, stack overflows or native crashes.
+
+No FT4 or transmit.

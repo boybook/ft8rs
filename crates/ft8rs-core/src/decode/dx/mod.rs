@@ -296,7 +296,7 @@ impl DxStreamDecodeSession {
         std::thread::scope(|scope| {
             let (tx, rx) = mpsc::channel();
             let listen_tx = tx.clone();
-            scope.spawn(move || {
+            crate::cancellation::spawn(scope, move || {
                 let result = guard_worker(|| {
                     let mut checkpoint = |update| {
                         let _ = listen_tx.send(Event::History(
@@ -324,7 +324,7 @@ impl DxStreamDecodeSession {
             });
             if concurrent_observers {
                 let observation_tx = tx.clone();
-                scope.spawn(move || {
+                crate::cancellation::spawn(scope, move || {
                     observe_native(
                         NativeObservation::WsjtxPlus(observe_wsjtx),
                         ObservationId::Wsjtx,
@@ -336,7 +336,7 @@ impl DxStreamDecodeSession {
                     );
                 });
                 let observation_tx = tx.clone();
-                scope.spawn(move || {
+                crate::cancellation::spawn(scope, move || {
                     observe_native(
                         NativeObservation::Jtdx(observe_jtdx),
                         complement_id,
@@ -357,7 +357,7 @@ impl DxStreamDecodeSession {
                     .map(|(id, task)| (id + 1, task.clone()))
                     .collect();
                 let task_tx = tx.clone();
-                scope.spawn(move || {
+                crate::cancellation::spawn(scope, move || {
                     for (id, task) in assigned {
                         let result = guard_worker(|| {
                             if dx_focused_budget_expired(&task.config, started.elapsed()) {
@@ -825,9 +825,10 @@ fn dx_hash_seed_calls(config: &StreamDecodeConfig) -> Vec<String> {
 }
 
 fn dx_focused_budget_expired(config: &StreamDecodeConfig, elapsed: Duration) -> bool {
-    config
-        .dx_monitor_watchdog_ms
-        .is_some_and(|budget_ms| elapsed >= Duration::from_millis(budget_ms))
+    crate::cancellation::cancelled()
+        || config
+            .dx_monitor_watchdog_ms
+            .is_some_and(|budget_ms| elapsed >= Duration::from_millis(budget_ms))
 }
 
 fn normalize_call(call: Option<&str>) -> Option<String> {

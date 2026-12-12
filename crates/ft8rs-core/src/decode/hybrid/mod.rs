@@ -112,7 +112,7 @@ fn spawn_experiment<'scope, 'env>(
         + 'scope,
 ) -> mpsc::Receiver<ExperimentEvent> {
     let (tx, rx) = mpsc::channel();
-    scope.spawn(move || {
+    crate::cancellation::spawn(scope, move || {
         let send = |event| match &live {
             Some(live) => {
                 let _ = live.send(WorkerEvent::Experiment(event));
@@ -401,7 +401,10 @@ impl HybridStreamDecodeSession {
         let config = self.config.clone();
         let realtime = config.cooperative_realtime;
         let deadline = recovery.deadline;
-        let within_budget = || deadline.is_none_or(|deadline| Instant::now() < deadline);
+        let within_budget = || {
+            !crate::cancellation::cancelled()
+                && deadline.is_none_or(|deadline| Instant::now() < deadline)
+        };
         let checkpoint_enabled = recovery.checkpoint.is_some();
         let jtdx_checkpoint_enabled = recovery.jtdx_checkpoint.is_some();
         let mut first_error = None;
@@ -417,7 +420,7 @@ impl HybridStreamDecodeSession {
             let (tx, rx) = mpsc::channel();
             let (retry_tx, retry_rx) = mpsc::channel();
             let w_tx = tx.clone();
-            scope.spawn(move || {
+            crate::cancellation::spawn(scope, move || {
                 let staged = state.is_some();
                 let mut checkpoint = |snapshot| {
                     let _ = w_tx.send(WorkerEvent::A7Checkpoint(snapshot));
@@ -503,7 +506,7 @@ impl HybridStreamDecodeSession {
                 }
             });
             let j_tx = tx.clone();
-            scope.spawn(move || {
+            crate::cancellation::spawn(scope, move || {
                 let result = guard_worker(|| {
                     let mut checkpoint = |update| {
                         let _ = j_tx.send(WorkerEvent::JtdxCheckpoint(JtdxBranch::Primary, update));
@@ -526,7 +529,7 @@ impl HybridStreamDecodeSession {
                 let _ = j_tx.send(WorkerEvent::Done(SignalSource::Jtdx, result));
             });
             let agc_tx = tx.clone();
-            scope.spawn(move || {
+            crate::cancellation::spawn(scope, move || {
                 let result = guard_worker(|| {
                     let mut checkpoint = |update| {
                         let _ = agc_tx
@@ -731,7 +734,7 @@ impl HybridStreamDecodeSession {
                     diagnostics.recovery_tasks += 1;
                     let task_tx = tx.clone();
                     let task_config = config.clone();
-                    scope.spawn(move || {
+                    crate::cancellation::spawn(scope, move || {
                         let result = guard_worker(|| {
                             let (input, stats) = recovery::prepare_with_subtractor(
                                 samples,

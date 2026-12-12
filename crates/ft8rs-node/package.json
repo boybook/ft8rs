@@ -1,6 +1,6 @@
 {
   "name": "@boybook/ft8rs-node",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Node-API bindings for the FT8 receiver in boybook's fork of tallcode/ft8rs",
   "repository": {
     "type": "git",

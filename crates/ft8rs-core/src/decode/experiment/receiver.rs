@@ -75,7 +75,9 @@ struct Budget {
 }
 impl Budget {
     fn exhausted(&mut self) -> bool {
-        let done = Instant::now() >= self.deadline || self.diagnostics.fec_calls >= MAX_FEC;
+        let done = crate::cancellation::cancelled()
+            || Instant::now() >= self.deadline
+            || self.diagnostics.fec_calls >= MAX_FEC;
         self.diagnostics.budget_exhausted |= done;
         done
     }
@@ -991,7 +993,10 @@ fn search_with_workers(
                         let solve = &solve;
                         (
                             ci,
-                            std::thread::Builder::new().spawn_scoped(scope, move || solve(ci)),
+                            std::thread::Builder::new().spawn_scoped(
+                                scope,
+                                crate::cancellation::inherit(move || solve(ci)),
+                            ),
                         )
                     })
                     .collect();

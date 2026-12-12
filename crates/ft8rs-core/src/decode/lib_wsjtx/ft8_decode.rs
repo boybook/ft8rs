@@ -310,6 +310,9 @@ fn decode_from_f64(
     // WSJT-X sync8 refreshes sbase for each pass on the current residual.
     let mut sbase: Vec<f64> = Vec::new();
     for pass_idx in 0..max_passes {
+        if crate::cancellation::cancelled() {
+            break;
+        }
         if pass_idx == 2 && ndecodes_total == 0 {
             continue;
         }
@@ -336,6 +339,9 @@ fn decode_from_f64(
         // Candidate decoding is sequential so each accepted signal updates the residual
         // before later candidates are evaluated.
         for cand in &candidates {
+            if crate::cancellation::cancelled() {
+                break;
+            }
             if let Some(r) = ft8b(
                 &residual,
                 &cx_re,

@@ -55,7 +55,7 @@ impl RepeatHistory {
         if !seeds.is_empty() && Instant::now() < deadline {
             let cache = ApDownsampleCache::new(residual);
             for row in seeds.into_iter().take(MAX_CANDIDATES) {
-                if Instant::now() >= deadline {
+                if crate::cancellation::cancelled() || Instant::now() >= deadline {
                     break;
                 }
                 if let Some(found) = search(&cache, row, &band) {

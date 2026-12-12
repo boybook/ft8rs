@@ -3,6 +3,7 @@
 mod decoder;
 
 use decoder::Receiver;
+use ft8rs::cancellation::Cancellation;
 use napi::{
     bindgen_prelude::Float32Array,
     threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode},
@@ -51,29 +52,74 @@ pub struct Event {
 }
 
 struct Job {
+    token: Cancellation,
     start: Option<Options>,
     stage: u32,
     audio: Vec<f32>,
     notify: ThreadsafeFunction<Event, ()>,
 }
 
+#[napi]
+pub struct TaskHandle(Cancellation);
+
+#[napi]
+impl TaskHandle {
+    #[napi]
+    pub fn cancel(&self) {
+        self.0.cancel();
+    }
+}
+
+fn guarded<T>(
+    state: &mut Option<T>,
+    token: &Cancellation,
+    work: impl FnOnce(&mut Option<T>) -> std::result::Result<(), String>,
+) -> std::result::Result<(), String> {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        token.run(|| {
+            if !token.is_cancelled() {
+                work(state)?;
+            }
+            if token.is_cancelled() {
+                Err("decode cancelled".into())
+            } else {
+                Ok(())
+            }
+        })
+    }))
+    .unwrap_or_else(|_| Err("ft8rs decode panicked; receiver discarded".into()));
+    if result.is_err() {
+        *state = None;
+    }
+    result
+}
+
 impl Job {
     fn run(self, receiver: &mut Option<Receiver>) {
         let start = Instant::now();
         let notify = self.notify;
-        let result = Receiver::decode(receiver, self.start, self.stage, &self.audio, |row| {
-            let event = Event {
-                message: Some(Message::from(row)),
-                processing_time_ms: None,
-            };
-            match notify.call(Ok(event), ThreadsafeFunctionCallMode::NonBlocking) {
-                Status::Ok => Ok(()),
-                _ => Err("Node callback unavailable".into()),
-            }
+        let result = guarded(receiver, &self.token, |receiver| {
+            Receiver::decode(
+                receiver,
+                self.start,
+                self.stage,
+                &self.audio,
+                &self.token,
+                |row| {
+                    if self.token.is_cancelled() {
+                        return Err("decode cancelled".into());
+                    }
+                    let event = Event {
+                        message: Some(Message::from(row)),
+                        processing_time_ms: None,
+                    };
+                    match notify.call(Ok(event), ThreadsafeFunctionCallMode::NonBlocking) {
+                        Status::Ok => Ok(()),
+                        _ => Err("Node callback unavailable".into()),
+                    }
+                },
+            )
         });
-        if result.is_err() {
-            *receiver = None;
-        }
         let done = result.map(|()| Event {
             message: None,
             processing_time_ms: Some(start.elapsed().as_secs_f64() * 1000.0),
@@ -123,7 +169,7 @@ impl NativePool {
         audio: Float32Array,
         start: Option<Options>,
         notify: ThreadsafeFunction<Event, ()>,
-    ) -> Result<()> {
+    ) -> Result<TaskHandle> {
         let tx = self
             .lanes
             .get(lane as usize)
@@ -131,18 +177,41 @@ impl NativePool {
         if audio.is_empty() || audio.len() > 180_000 {
             return Err(Error::from_reason("expected 1..180000 PCM samples"));
         }
+        let token = Cancellation::default();
         tx.try_send(Job {
+            token: token.clone(),
             start,
             stage,
             audio: audio.to_vec(),
             notify,
         })
-        .map_err(|err| Error::from_reason(err.to_string()))
+        .map_err(|err| Error::from_reason(err.to_string()))?;
+        Ok(TaskHandle(token))
     }
 
     #[napi]
     pub fn close(&mut self) {
         // Disconnect idle workers; never join from the JS thread.
         self.lanes.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panic_drops_state_and_lane_accepts_next_job() {
+        let mut state = Some(1);
+        let token = Cancellation::default();
+        let result = guarded(&mut state, &token, |_| panic!("injected decode failure"));
+        assert!(result.unwrap_err().contains("panicked"));
+        assert!(state.is_none());
+        guarded(&mut state, &token, |s| {
+            *s = Some(2);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(state, Some(2));
     }
 }

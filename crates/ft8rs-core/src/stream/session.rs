@@ -627,6 +627,9 @@ impl StreamDecodeSession {
             .resize(state.early_results.len(), false);
         let lrefinedt = self.params.ndepth > 2;
         for (idx, d) in state.early_results.iter().enumerate() {
+            if crate::cancellation::cancelled() {
+                break;
+            }
             if d.dt < 0.396 {
                 let mut itone = [0i32; 79];
                 itone.copy_from_slice(&d.itone[..79]);
@@ -700,6 +703,9 @@ impl StreamDecodeSession {
             let clean_prefix = (47 * NZHSYM_STRIDE).min(NMAX);
             state.work[..clean_prefix].copy_from_slice(&state.dd1[..clean_prefix]);
             for (idx, d) in state.early_results.iter().enumerate() {
+                if crate::cancellation::cancelled() {
+                    break;
+                }
                 if !state.early_subtracted.get(idx).copied().unwrap_or(false) {
                     let mut itone = [0i32; 79];
                     itone.copy_from_slice(&d.itone[..79]);
@@ -747,6 +753,9 @@ impl StreamDecodeSession {
             let downsample_cache = ApDownsampleCache::new(&full_residual);
             let mut ap_msgs: Vec<ApDecodeResult> = Vec::new();
             for entry in &ap_candidates {
+                if crate::cancellation::cancelled() {
+                    break;
+                }
                 let result = decode_a7_from_saved_entry_with_adapter_retries(
                     &downsample_cache,
                     entry,
