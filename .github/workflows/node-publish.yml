@@ -1,0 +1,130 @@
+name: Node binding and npm
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['node-v*.*.*']
+    paths: &node-paths
+      - '.github/workflows/node-publish.yml'
+      - '.cargo/config.toml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'LICENSE'
+      - 'NOTICE'
+      - 'crates/ft8rs-core/**'
+      - 'crates/ft8rs-node/**'
+  pull_request:
+    branches: [main]
+    paths: *node-paths
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: crates/ft8rs-node
+
+jobs:
+  build:
+    name: Test ${{ matrix.target }}
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: ubuntu-22.04, target: linux-x64 }
+          - { host: ubuntu-22.04-arm, target: linux-arm64 }
+          - { host: macos-15, target: darwin-arm64 }
+          - { host: macos-15-intel, target: darwin-x64 }
+          - { host: windows-2025, target: win32-x64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: node scripts/check-release.js
+      - run: rustup default stable
+      - name: Build portable native addon
+        # Override the desktop app's x86-64-v3 rustflags for npm consumers.
+        env:
+          RUSTFLAGS: '-C debuginfo=0'
+        run: npm run build
+      - name: Check platform and run decoding tests
+        env:
+          UV_THREADPOOL_SIZE: '1'
+        run: |
+          node -e "require('node:assert/strict').equal(process.platform+'-'+process.arch, '${{ matrix.target }}')"
+          npm test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: binding-${{ matrix.target }}
+          path: crates/ft8rs-node/prebuilds/
+          if-no-files-found: error
+
+  pack:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: binding-*
+          merge-multiple: true
+          path: crates/ft8rs-node/prebuilds
+      - run: npm pack
+      - name: Install the actual archive without network or install scripts
+        run: |
+          mkdir "$RUNNER_TEMP/consumer"
+          npm install --prefix "$RUNNER_TEMP/consumer" --offline --ignore-scripts --no-audit --no-fund ./boybook-ft8rs-node-*.tgz
+          node scripts/check-release.js --installed "$RUNNER_TEMP/consumer"
+          sha256sum boybook-ft8rs-node-*.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: npm-package
+          path: |
+            crates/ft8rs-node/boybook-ft8rs-node-*.tgz
+            crates/ft8rs-node/SHA256SUMS
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    if: github.repository == 'boybook/ft8rs' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/node-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: .
+    concurrency: npm-${{ github.ref }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm-package
+      - name: Publish verified tarball with npm trusted publishing
+        run: |
+          sha256sum --check SHA256SUMS
+          file="boybook-ft8rs-node-${GITHUB_REF_NAME#node-v}.tgz"
+          tar -xOf "$file" package/package.json | node -e "
+            const pkg = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+            const assert = require('node:assert/strict');
+            assert.equal(pkg.name, '@boybook/ft8rs-node');
+            assert.equal('node-v' + pkg.version, process.env.GITHUB_REF_NAME);
+          "
+          npm publish "./$file" --ignore-scripts --access public --provenance --registry=https://registry.npmjs.org/

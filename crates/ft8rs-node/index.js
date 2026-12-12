@@ -1,6 +1,13 @@
 'use strict';
 
-const { NativePool } = require('./ft8rs.node');
+const target = `${process.platform}-${process.arch}`;
+let binding;
+try {
+  binding = require.resolve(`./prebuilds/${target}/ft8rs.node`);
+} catch (cause) {
+  throw new Error(`@boybook/ft8rs-node has no prebuild for ${target}. From source, run npm run build.`, { cause });
+}
+const { NativePool } = require(binding);
 
 function callsign(value, field) {
   if (typeof value !== 'string' || !/^(?=.*[a-z])(?=.*[0-9])[a-z0-9]+(?:\/[a-z0-9]+)*$/i.test(value.trim())

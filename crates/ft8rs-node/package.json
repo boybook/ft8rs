@@ -1,14 +1,29 @@
 {
   "name": "@boybook/ft8rs-node",
   "version": "0.1.0",
-  "private": true,
+  "description": "Node-API bindings for the FT8 receiver in boybook's fork of tallcode/ft8rs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/boybook/ft8rs.git",
+    "directory": "crates/ft8rs-node"
+  },
+  "homepage": "https://github.com/boybook/ft8rs/tree/main/crates/ft8rs-node#readme",
+  "bugs": "https://github.com/boybook/ft8rs/issues",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": { "node": ">=22" },
+  "os": ["linux", "darwin", "win32"],
+  "cpu": ["x64", "arm64"],
   "license": "GPL-3.0-only",
   "main": "index.js",
   "types": "index.d.ts",
-  "files": ["index.js", "index.d.ts", "ft8rs.node"],
+  "files": ["index.js", "index.d.ts", "prebuilds/*/ft8rs.node", "LICENSE", "NOTICE"],
   "scripts": {
     "build": "node build.js release",
     "build:fast": "node build.js fast",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "prepack": "node scripts/check-release.js --pack"
   }
 }

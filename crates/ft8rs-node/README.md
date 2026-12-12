@@ -1,18 +1,34 @@
-# ft8rs-node
+# @boybook/ft8rs-node
 
-Local Node-API binding for FT8 receive only. Build in this directory with a
-stable Rust toolchain and Node.js (tested on Node 22). No npm install is needed.
+FT8 receive-only Node-API bindings maintained in [boybook/ft8rs](https://github.com/boybook/ft8rs),
+a fork of [tallcode/ft8rs](https://github.com/tallcode/ft8rs). This is not an
+official upstream npm package. See the bundled LICENSE and NOTICE.
+
+```sh
+npm install @boybook/ft8rs-node
+```
+
+Node.js 22 or newer. One public package contains native binaries for macOS
+(arm64 and x64), Linux (glibc, arm64 and x64) and Windows (x64). No install
+script, compiler or external callsign database is needed. CI-published versions
+are tagged `node-v<package version>` in the fork.
+
+## Building from source
+
+From `crates/ft8rs-node` in a checkout, use stable Rust and Node.js. No npm
+dependencies are needed to build or test.
 
 ```sh
 npm run build:fast  # or npm run build for release
 UV_THREADPOOL_SIZE=1 npm test
 ```
 
-The build script places the current platform's `ft8rs.node` next to `index.js`.
-Import this directory, not the private native module. See [index.d.ts](index.d.ts).
+The build script writes `prebuilds/<platform>-<arch>/ft8rs.node` for the host.
+Use `require('./')` locally. See [index.d.ts](index.d.ts) and the
+[release guide](https://github.com/boybook/ft8rs/blob/main/crates/ft8rs-node/PUBLISHING.md).
 
 ```js
-const { DecoderPool } = require('./');
+const { DecoderPool } = require('@boybook/ft8rs-node');
 const pool = new DecoderPool({ threads: 1 });
 
 async function receive(slotUtcSeconds, getWindow, publish) {
@@ -105,4 +121,4 @@ normalized settings (including target and frequency). Change the ID when
 retuning. A multi-lane pool does not promise affinity between slots; use a
 single lane per receiver for continuity.
 
-No FT4, transmit, cancellation of running jobs, or prebuilt distribution.
+No FT4, transmit or cancellation of running jobs.
