@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/ft8rs-build",
     "crates/ft8rs-core",
+    "crates/ft8rs-node",
     "crates/ft8rs-engine",
     "crates/ft8rs-cli",
     "crates/ft8rs-gui",

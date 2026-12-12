@@ -1,0 +1,175 @@
+use super::{Config, Message, Options};
+use ft8rs::{
+    decode::lib_jtdx::searchcalls::initialize_allcall7,
+    stream::{
+        profile::{ProfileSlotState, ProfileStreamDecodeSession},
+        session::{
+            StreamDecodeProvenance as Source, StreamDecodedWithProvenance, StreamSlotDecodeState,
+        },
+    },
+    DecodeProfile, SlotTimestamp, StreamDecodeConfig,
+};
+
+impl From<&StreamDecodedWithProvenance> for Message {
+    fn from(row: &StreamDecodedWithProvenance) -> Self {
+        let provenance = match row.provenance {
+            Source::Regular => "regular",
+            Source::WsjtxAp(kind) => kind.annotation(),
+            Source::A7Memory => "a7",
+            Source::A8List => "a8",
+            Source::CandidateRetry => "candidate-retry",
+            Source::PlusCompatibility => "plus-compatibility",
+            Source::CooperativeRecovery => "sic",
+            Source::ContextRecovery => "ctx",
+            Source::Experiment => "exp",
+            Source::JtdxDeep => "jtdx-deep",
+            Source::ApMask => "ap-mask",
+            Source::ImportedMemory => "imported-memory",
+            Source::Unknown => "unknown",
+        };
+        Self {
+            text: row.decode.msg.clone(),
+            snr: row.decode.snr,
+            delta_time: row.decode.dt,
+            delta_frequency: row.decode.freq,
+            provenance: provenance.into(),
+        }
+    }
+}
+
+// The generic monitor wrapper does not stage the classic decoder.
+enum Slot {
+    Classic(StreamSlotDecodeState),
+    Profile(ProfileSlotState),
+}
+
+pub(super) struct Receiver {
+    decoder: ProfileStreamDecodeSession,
+    timestamp: SlotTimestamp,
+    config: Config,
+    slot: Option<Slot>,
+    previous: u32,
+    samples: usize,
+}
+
+impl Receiver {
+    fn start(current: &mut Option<Self>, options: Options) -> Result<(), String> {
+        let config = options.config;
+        let profile = DecodeProfile::parse(&config.profile)?;
+        if !(1..=3).contains(&config.decode_depth) {
+            return Err("invalid depth".into());
+        }
+        if profile == DecodeProfile::Dx && config.dx_call.as_deref().is_none_or(str::is_empty) {
+            return Err("dx requires dxCall".into());
+        }
+        if matches!(
+            profile,
+            DecodeProfile::Jtdx | DecodeProfile::Hybrid | DecodeProfile::Dx
+        ) && !initialize_allcall7(include_str!("../../ft8rs-core/ALLCALL7.TXT"))
+        {
+            return Err("JTDX callsign database unavailable".into());
+        }
+        let timestamp = SlotTimestamp::from_unix_seconds_utc(options.slot_utc_seconds);
+        // Do not let incomplete, replayed or unrelated slots seed a new stream.
+        if let Some(old) = current {
+            if config.stream_id.is_some()
+                && old.config == config
+                && old.previous == 50
+                && old.timestamp.add_seconds(15) == timestamp
+            {
+                old.timestamp = timestamp;
+                old.previous = 0;
+                old.samples = 0;
+                return Ok(());
+            }
+        }
+        let decoder = ProfileStreamDecodeSession::new(StreamDecodeConfig {
+            profile,
+            ndepth: config.decode_depth as usize,
+            nfb: 4000.0,
+            napwid: 75.0,
+            lft8apon: profile == DecodeProfile::Dx,
+            cooperative_realtime: matches!(profile, DecodeProfile::Hybrid | DecodeProfile::Dx),
+            mycall: config.my_call.clone(),
+            hiscall: config.dx_call.clone(),
+            hisgrid: config.dx_grid.clone(),
+            nfqso: config.frequency,
+            jtdx_threads: config.jtdx_threads as usize,
+            swl: config.swl,
+            nagcc: config.agc,
+            hybrid_sic: config.hybrid_sic,
+            hybrid_experiment: config.hybrid_experiment,
+            ..Default::default()
+        });
+        *current = Some(Self {
+            decoder,
+            timestamp,
+            config,
+            slot: None,
+            previous: 0,
+            samples: 0,
+        });
+        Ok(())
+    }
+
+    pub(super) fn decode(
+        current: &mut Option<Self>,
+        start: Option<Options>,
+        stage: u32,
+        audio: &[f32],
+        mut emit: impl FnMut(&StreamDecodedWithProvenance) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if audio.iter().any(|x| !x.is_finite() || x.abs() > 1.0) {
+            return Err("expected finite, normalized Float32 PCM".into());
+        }
+        if let Some(options) = start {
+            Self::start(current, options)?;
+        }
+        let this = current.as_mut().ok_or("session not started")?;
+        if !matches!(stage, 41 | 47 | 50) || stage <= this.previous || audio.len() < this.samples {
+            return Err("invalid stage or decreasing PCM window".into());
+        }
+        let t = &this.timestamp;
+        // A short schedule still needs the N41 initialization and the N47
+        // residual: N50 copies its entire cleaned prefix from that buffer.
+        if this.previous == 0 {
+            this.slot = Some(
+                if let ProfileStreamDecodeSession::Wsjtx(d) = &mut this.decoder {
+                    let mut state = d.start_slot_decode();
+                    d.decode_slot_nzhsym41_tagged(Some(t), &mut state, audio, &mut emit)?;
+                    Slot::Classic(state)
+                } else {
+                    let mut state = this.decoder.start_slot();
+                    this.decoder
+                        .decode_slot_nzhsym41_streaming_with_provenance(
+                            t, &mut state, audio, &mut emit,
+                        )?;
+                    Slot::Profile(state)
+                },
+            );
+        }
+        if this.previous < 47 && stage >= 47 {
+            match (&mut this.decoder, this.slot.as_mut()) {
+                (ProfileStreamDecodeSession::Wsjtx(d), Some(Slot::Classic(s))) => {
+                    d.subtract_slot_nzhsym47(s, audio)
+                }
+                (d, Some(Slot::Profile(s))) => d.subtract_slot_nzhsym47(s, audio),
+                _ => return Err("missing early state".into()),
+            }
+        }
+        if stage == 50 {
+            match (&mut this.decoder, this.slot.take()) {
+                (ProfileStreamDecodeSession::Wsjtx(d), Some(Slot::Classic(s))) => {
+                    d.decode_slot_nzhsym50_tagged(s, audio, emit)?
+                }
+                (d, Some(Slot::Profile(s))) => {
+                    d.finish_slot_nzhsym50(t, s, audio, Default::default(), emit)?
+                }
+                _ => return Err("missing residual".into()),
+            };
+        }
+        this.previous = stage;
+        this.samples = audio.len();
+        Ok(())
+    }
+}

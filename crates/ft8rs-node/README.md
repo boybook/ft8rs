@@ -1,0 +1,108 @@
+# ft8rs-node
+
+Local Node-API binding for FT8 receive only. Build in this directory with a
+stable Rust toolchain and Node.js (tested on Node 22). No npm install is needed.
+
+```sh
+npm run build:fast  # or npm run build for release
+UV_THREADPOOL_SIZE=1 npm test
+```
+
+The build script places the current platform's `ft8rs.node` next to `index.js`.
+Import this directory, not the private native module. See [index.d.ts](index.d.ts).
+
+```js
+const { DecoderPool } = require('./');
+const pool = new DecoderPool({ threads: 1 });
+
+async function receive(slotUtcSeconds, getWindow, publish) {
+  const session = pool.beginDecodeSession({
+    sessionId: String(slotUtcSeconds), slotUtcSeconds,
+    profile: 'wsjtx-plus', decodeDepth: 3,
+  });
+  try {
+    for (const [stage, ms] of [[41, 11800], [47, 13500], [50, 14700]]) {
+      const pcm = await getWindow(ms); // from slot start, not just the tail
+      const result = await session.decodeStage(pcm, stage, publish);
+      console.log(stage, result.newMessages.length, result.processingTimeMs);
+    }
+  } finally {
+    session.endDecodeSession();
+  }
+}
+// Call pool.close() at shutdown after all sessions have ended.
+```
+
+## Threading contract
+
+| API | Execution and result |
+| --- | --- |
+| `new DecoderPool({threads})` | Synchronous. Start 1 (default) to 16 dedicated Rust threads once per pool. |
+| `pool.beginDecodeSession(options)` | Synchronous. Reserve an idle lane for a slot; throws if full or the ID is in use. |
+| `session.isStageDuplicate(stage)` | Synchronous. Compare with the last completed stage. |
+| `session.decodeStage(pcm, stage, onMessage?)` | Promise. Run DSP on the reserved lane. Repeated stages resolve with `skipped: true`. |
+| `pool.decode(pcm, options, onMessage?)` | Promise. One-shot N50 with prerequisites and automatic session release. |
+| `session.endDecodeSession()` | Synchronous. Release a lane; throws during a running stage. |
+| `pool.close()` | Synchronous. Disconnect idle lanes without joining; throws if a session remains reserved. |
+
+The caller supplies **12 kHz mono Float32Array**, finite values in [-1,1],
+at most 180000 samples. Submission snapshots up to 720000 bytes synchronously;
+sample validation, decoder setup, FFT, subtraction and decoding run on the
+binding's threads, not libuv workers. No unbounded job queue or automatic retry.
+Await a stage before submitting another on that session. The host owns timing.
+
+`onMessage` runs on the JS event loop; keep it short and synchronous. Rows and
+completion share a FIFO. `newMessages` contains those same rows, not a second
+batch to publish. `processingTimeMs` measures native work, not host latency.
+Invalid requests reject. A native failure or synchronous callback exception
+rejects and ends the session after native work drains. Already delivered rows
+are not retracted. Ending a session is idempotent and does not interrupt DSP.
+
+## Profiles
+
+| `profile` | N41 / N47 | N50 and controls |
+| --- | --- | --- |
+| `wsjtx` | Early / subtract | Classic WSJT-X, AP disabled |
+| `wsjtx-plus` (default) | Early / subtract | Plus search and retries, AP disabled |
+| `hybrid` | Plus early / subtract | Plus + JTDX with and without AGC, `hybridSic` (default true), `hybridExperiment` (default false), `swl` |
+| `jtdx` | Empty results | JTDX, `swl` and `agc` (both default false) |
+| `dx` | Empty results | Only messages involving `dxCall` (required); optional `myCall`, `dxGrid`, `frequency`. Uses its own SWL and context recovery. |
+
+```js
+// Each example uses the same pool sequentially; pcm is the cumulative slot.
+async function compare(pcm, slotUtcSeconds, publish) {
+  const base = { slotUtcSeconds, sessionId: String(slotUtcSeconds) };
+  await pool.decode(pcm, { ...base, profile: 'hybrid' }, publish);
+  await pool.decode(pcm, { ...base, profile: 'jtdx', agc: true }, publish);
+  await pool.decode(pcm, {
+    ...base, profile: 'dx', dxCall: 'UA3QNA', myCall: 'F1MLZ', frequency: 1152,
+  }, publish);
+}
+```
+
+`slotUtcSeconds` is Unix seconds aligned to 15 seconds. Audio search is
+200-4000 Hz; `frequency` is the receive audio frequency in Hz, 0 for no pin.
+Pass plain callsigns without angle brackets and a four- or six-character grid.
+`decodeDepth` 1/2/3 (default 3) controls the WSJT-X family. Depth 1 skips
+early decoding. JTDX always uses the core's own high-sensitivity policy.
+Skipped prerequisites run on the next cumulative buffer. N49 is rejected.
+
+JTDX, Hybrid and DX embed the runtime `ALLCALL7.TXT` in the addon. The first
+such session initializes it on a decoder thread. Rebuild to update the data.
+`jtdxThreads` selects logical frequency partitions (1 default, 0 auto, max 24),
+not OS threads. Pool `threads` bounds simultaneous sessions, not all CPU work:
+Hybrid and DX also run native branches in parallel. Start with one lane.
+Both use real-time orchestration; consume rows as they arrive rather than
+waiting for all searches. There is no hard completion deadline.
+
+`provenance` keeps `unknown` distinct from `regular`. `sic`, `ctx` and `exp`
+denote cancellation, context recovery and experimental results. They are not
+independent confirmations. The binding does not assign a confidence score.
+
+Sessions start isolated. Supplying `streamId` permits history reuse only on
+the same lane after a completed immediately preceding slot with identical
+normalized settings (including target and frequency). Change the ID when
+retuning. A multi-lane pool does not promise affinity between slots; use a
+single lane per receiver for continuity.
+
+No FT4, transmit, cancellation of running jobs, or prebuilt distribution.

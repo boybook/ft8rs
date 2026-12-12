@@ -7,6 +7,15 @@ use std::sync::OnceLock;
 
 static CALLS: OnceLock<Option<HashSet<String>>> = OnceLock::new();
 
+/// For hosts that embed the runtime database instead of shipping it next to
+/// the executable. Call before any JTDX search. Never replace a live database.
+pub fn initialize_allcall7(text: &str) -> bool {
+    CALLS
+        .get_or_init(|| Some(parse_allcall7(text)))
+        .as_ref()
+        .is_some_and(|calls| !calls.is_empty())
+}
+
 pub(crate) fn searchcalls(callsign1: &str, callsign2: &str) -> bool {
     let Some(calls) = calls() else {
         return true;

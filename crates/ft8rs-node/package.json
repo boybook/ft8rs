@@ -1,0 +1,14 @@
+{
+  "name": "@boybook/ft8rs-node",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": ["index.js", "index.d.ts", "ft8rs.node"],
+  "scripts": {
+    "build": "node build.js release",
+    "build:fast": "node build.js fast",
+    "test": "node --test test/*.test.js"
+  }
+}

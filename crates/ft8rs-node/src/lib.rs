@@ -1,0 +1,148 @@
+//! Each lane owns its decoder. Only a bounded PCM snapshot crosses from JS;
+//! neither Node's event loop nor its shared libuv pool runs the DSP.
+mod decoder;
+
+use decoder::Receiver;
+use napi::{
+    bindgen_prelude::Float32Array,
+    threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode},
+    Error, Result, Status,
+};
+use napi_derive::napi;
+use std::{sync::mpsc, thread, time::Instant};
+
+#[napi(object)]
+pub struct Options {
+    pub slot_utc_seconds: i64,
+    pub config: Config,
+}
+
+#[napi(object)]
+#[derive(PartialEq)]
+pub struct Config {
+    pub profile: String,
+    pub decode_depth: u32,
+    pub stream_id: Option<String>,
+    pub dx_call: Option<String>,
+    pub my_call: Option<String>,
+    pub dx_grid: Option<String>,
+    pub frequency: f64,
+    pub jtdx_threads: u32,
+    pub swl: bool,
+    pub agc: bool,
+    pub hybrid_sic: bool,
+    pub hybrid_experiment: bool,
+}
+
+#[napi(object)]
+pub struct Message {
+    pub text: String,
+    pub snr: f64,
+    pub delta_time: f64,
+    pub delta_frequency: f64,
+    pub provenance: String,
+}
+
+// Rows and the completion marker share one FIFO, including for empty stages.
+#[napi(object)]
+pub struct Event {
+    pub message: Option<Message>,
+    pub processing_time_ms: Option<f64>,
+}
+
+struct Job {
+    start: Option<Options>,
+    stage: u32,
+    audio: Vec<f32>,
+    notify: ThreadsafeFunction<Event, ()>,
+}
+
+impl Job {
+    fn run(self, receiver: &mut Option<Receiver>) {
+        let start = Instant::now();
+        let notify = self.notify;
+        let result = Receiver::decode(receiver, self.start, self.stage, &self.audio, |row| {
+            let event = Event {
+                message: Some(Message::from(row)),
+                processing_time_ms: None,
+            };
+            match notify.call(Ok(event), ThreadsafeFunctionCallMode::NonBlocking) {
+                Status::Ok => Ok(()),
+                _ => Err("Node callback unavailable".into()),
+            }
+        });
+        if result.is_err() {
+            *receiver = None;
+        }
+        let done = result.map(|()| Event {
+            message: None,
+            processing_time_ms: Some(start.elapsed().as_secs_f64() * 1000.0),
+        });
+        notify.call(
+            done.map_err(Error::from_reason),
+            ThreadsafeFunctionCallMode::NonBlocking,
+        );
+    }
+}
+
+#[napi]
+pub struct NativePool {
+    lanes: Vec<mpsc::SyncSender<Job>>,
+}
+
+#[napi]
+impl NativePool {
+    #[napi(constructor)]
+    pub fn new(threads: u32) -> Result<Self> {
+        if !(1..=16).contains(&threads) {
+            return Err(Error::from_reason("threads must be 1..16"));
+        }
+        let mut lanes = Vec::new();
+        for id in 0..threads {
+            let (tx, rx) = mpsc::sync_channel::<Job>(1);
+            thread::Builder::new()
+                .name(format!("ft8rs-node-{id}"))
+                .stack_size(8 * 1024 * 1024)
+                .spawn(move || {
+                    let mut receiver = None;
+                    for job in rx {
+                        job.run(&mut receiver);
+                    }
+                })
+                .map_err(|err| Error::from_reason(err.to_string()))?;
+            lanes.push(tx);
+        }
+        Ok(Self { lanes })
+    }
+
+    #[napi]
+    pub fn submit(
+        &self,
+        lane: u32,
+        stage: u32,
+        audio: Float32Array,
+        start: Option<Options>,
+        notify: ThreadsafeFunction<Event, ()>,
+    ) -> Result<()> {
+        let tx = self
+            .lanes
+            .get(lane as usize)
+            .ok_or_else(|| Error::from_reason("invalid lane"))?;
+        if audio.is_empty() || audio.len() > 180_000 {
+            return Err(Error::from_reason("expected 1..180000 PCM samples"));
+        }
+        tx.try_send(Job {
+            start,
+            stage,
+            audio: audio.to_vec(),
+            notify,
+        })
+        .map_err(|err| Error::from_reason(err.to_string()))
+    }
+
+    #[napi]
+    pub fn close(&mut self) {
+        // Disconnect idle workers; never join from the JS thread.
+        self.lanes.clear();
+    }
+}

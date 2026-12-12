@@ -34,6 +34,7 @@ application" to distinguish them. Library and application versions are independe
 | Package | Responsibility | Output |
 |---|---|---|
 | `ft8rs` (`crates/ft8rs-core`) | Native FT8 mirrors, stream sessions, WAV input and orchestration | Rust library named `ft8rs` |
+| [`ft8rs-node`](../crates/ft8rs-node/README.md) | Staged FT8 reception on dedicated Rust threads | Local Node-API addon and TypeScript declarations |
 | `ft8rs-engine` | Capture, UTC slot staging, decode actor, reconfiguration and UDP | Library shared by the frontends |
 | `ft8rs-cli` | File/monitor commands and console output | `ft8rs-cli` |
 | `ft8rs-gui` | egui live monitor, settings and external UDP comparison | `ft8rs` |
@@ -130,6 +131,9 @@ copies it into the Cargo profile's binary directory; release packages also keep
 it beside the executable. JTDX looks in the executable directory, working
 directory, then the core manifest directory. Hybrid and DX use JTDX too.
 Database changes can alter filtering, subtraction and decoded rows.
+The Node addon embeds this runtime snapshot and initializes the same parser on
+its decoder thread before any JTDX search, independent of the Node executable
+and working directory. Rebuild the addon after a database change.
 
 `ALLCALL7.TXT.2022` is the separate historical calibration database. The decoder
 test runners copy it beside private temporary executables. Never overwrite the
