@@ -84,6 +84,8 @@ test('profile configuration rejects invalid options without reserving a lane', (
     [{ profile: 'dx' }, /dxCall/],
     [{ profile: 'dx', dxCall: '  ' }, /dxCall/],
     [{ profile: 'dx', dxCall: '<...>' }, /dxCall/],
+    [{ hashCalls: ['<...>'] }, /hashCalls/],
+    [{ hashCalls: Array(129).fill('K1ABC') }, /hashCalls/],
     [{ profile: 'dx', dxCall: 'F5RXL', myCall: 'f5rxl' }, /myCall/],
     [{ profile: 'dx', dxCall: 'F5RXL', dxGrid: 'ZZ11' }, /dxGrid/],
     [{ profile: 'dx', dxCall: 'F5RXL', frequency: NaN }, /frequency/],

@@ -116,11 +116,18 @@ waiting for all searches. There is no hard completion deadline.
 denote cancellation, context recovery and experimental results. They are not
 independent confirmations. The binding does not assign a confidence score.
 
-Sessions start isolated. Supplying `streamId` permits history reuse only on
-the same lane after a completed immediately preceding slot with identical
-normalized settings (including target and frequency). Change the ID when
-retuning. A multi-lane pool does not promise affinity between slots; use a
-single lane per receiver for continuity.
+Sessions start isolated. Supply `streamId` for same-lane history and change it
+on retune. DSP and AP state require consecutive completed slots with identical
+settings. Literal calls heard on that stream survive skipped TX slots for up to
+five minutes (512 calls). A cancelled, incomplete or replayed slot cannot seed
+the next receiver. A multi-lane pool does not promise affinity between slots;
+use a single lane per receiver for continuity.
+
+`hashCalls` accepts up to 128 plain local or target calls for this slot only.
+Unlike `dxCall` these do not select a DX target or change AP or DSP configuration.
+All profiles resolve the actual 10/12/22-bit fields from verified decoded tones.
+Unknown and ambiguous hashes remain `<...>`. Resolving a hash does not teach
+the receiver that the corresponding literal call was heard.
 
 `stageTimeoutMs` (default 0, disabled) uses a JS timer and the same cancellation
 path. The active Promise rejects with `FT8RS_CANCELLED` or `FT8RS_TIMEOUT` after

@@ -15,6 +15,7 @@ use std::{sync::mpsc, thread, time::Instant};
 #[napi(object)]
 pub struct Options {
     pub slot_utc_seconds: i64,
+    pub hash_calls: Vec<String>,
     pub config: Config,
 }
 

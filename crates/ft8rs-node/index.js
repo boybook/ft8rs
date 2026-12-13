@@ -66,7 +66,7 @@ class DecoderPool {
     this.#lanes = Array(threads).fill(null);
   }
 
-  beginDecodeSession({ sessionId, slotUtcSeconds, stageTimeoutMs = 0, ...settings }) {
+  beginDecodeSession({ sessionId, slotUtcSeconds, stageTimeoutMs = 0, hashCalls = [], ...settings }) {
     if (!this.#native) throw new Error('pool closed');
     if (typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 63) {
       throw new TypeError('expected a sessionId of 1..63 characters');
@@ -79,6 +79,8 @@ class DecoderPool {
       throw new RangeError('slotUtcSeconds must be aligned to a 15-second UTC slot');
     }
     const config = decoderConfig(settings);
+    if (!Array.isArray(hashCalls) || hashCalls.length > 128) throw new TypeError('expected at most 128 hashCalls');
+    hashCalls = Array.from(hashCalls, call => callsign(call, 'hashCalls'));
     if (!Number.isInteger(stageTimeoutMs) || stageTimeoutMs < 0 || stageTimeoutMs > 2147483647) {
       throw new RangeError('invalid stageTimeoutMs');
     }
@@ -86,7 +88,7 @@ class DecoderPool {
     const lane = this.#lanes.indexOf(null);
     if (lane < 0) throw new Error('decoder pool busy');
     this.#lanes[lane] = sessionId;
-    return new Session(this.#native, lane, { config, slotUtcSeconds, stageTimeoutMs }, () => {
+    return new Session(this.#native, lane, { config, slotUtcSeconds, stageTimeoutMs, hashCalls }, () => {
       this.#lanes[lane] = null;
     });
   }

@@ -1,3 +1,4 @@
+pub mod hash_calls;
 pub mod profile;
 pub mod session;
 pub mod slot;

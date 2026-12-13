@@ -1177,6 +1177,7 @@ mod tests {
 #[derive(Clone, Copy, Default)]
 pub struct UnpackContext<'a> {
     pub book: Option<&'a HashCallBook>,
+    lookup: Option<&'a dyn Fn(usize, usize) -> Option<String>>,
     pub mycall: Option<&'a str>,
     pub hiscall: Option<&'a str>,
 }
@@ -1185,6 +1186,7 @@ impl<'a> UnpackContext<'a> {
     pub fn new(book: Option<&'a HashCallBook>) -> Self {
         Self {
             book,
+            lookup: None,
             mycall: None,
             hiscall: None,
         }
@@ -1197,8 +1199,22 @@ impl<'a> UnpackContext<'a> {
     ) -> Self {
         Self {
             book,
+            lookup: None,
             mycall: mycall.filter(|call| call.trim().len() >= 3),
             hiscall: hiscall.filter(|call| call.trim().len() >= 3),
+        }
+    }
+
+    fn resolve(self, width: usize, hash: usize) -> Option<String> {
+        if let Some(lookup) = self.lookup {
+            return lookup(width, hash);
+        }
+        let book = self.book?;
+        match width {
+            10 => book.lookup10(hash),
+            12 => book.lookup12(hash),
+            22 => book.lookup22(hash),
+            _ => None,
         }
     }
 
@@ -1306,12 +1322,7 @@ fn unpack28(n28: usize, context: UnpackContext<'_>) -> Option<String> {
 
     if (N_TOKENS..N_TOKENS + MAX22).contains(&n28) {
         let n22 = n28 - N_TOKENS;
-        if let Some(book) = context.book {
-            if let Some(resolved) = book.lookup22(n22) {
-                return Some(format!("<{}>", resolved));
-            }
-        }
-        return Some("<...>".into());
+        return Some(lookup_hash22(context, n22));
     }
 
     // Standard callsign
@@ -1415,24 +1426,21 @@ fn lookup_hash10(context: UnpackContext<'_>, n10: usize) -> String {
         }
     }
     context
-        .book
-        .and_then(|book| book.lookup10(n10))
+        .resolve(10, n10)
         .map(|call| format!("<{}>", call))
         .unwrap_or_else(|| "<...>".to_string())
 }
 
 fn lookup_hash12(context: UnpackContext<'_>, n12: usize) -> String {
     context
-        .book
-        .and_then(|book| book.lookup12(n12))
+        .resolve(12, n12)
         .map(|call| format!("<{}>", call))
         .unwrap_or_else(|| "<...>".to_string())
 }
 
 fn lookup_hash22(context: UnpackContext<'_>, n22: usize) -> String {
     context
-        .book
-        .and_then(|book| book.lookup22(n22))
+        .resolve(22, n22)
         .map(|call| format!("<{}>", call))
         .unwrap_or_else(|| "<...>".to_string())
 }
@@ -1492,6 +1500,19 @@ fn unpack_text77(bits71: &[u8]) -> String {
 /// Unpack a 77-bit FT8 message.
 pub fn unpack77(bits77: &[u8], book: Option<&HashCallBook>) -> Option<String> {
     unpack77_with_context(bits77, UnpackContext::new(book))
+}
+
+pub(crate) fn unpack_with_lookup(
+    bits: &[u8; 77],
+    lookup: &dyn Fn(usize, usize) -> Option<String>,
+) -> Option<String> {
+    unpack77_with_context(
+        bits,
+        UnpackContext {
+            lookup: Some(lookup),
+            ..Default::default()
+        },
+    )
 }
 
 pub fn unpack77_with_context(bits77: &[u8], context: UnpackContext<'_>) -> Option<String> {
@@ -1718,15 +1739,7 @@ fn unpack77_core(
         c11_chars.reverse();
         let c11: String = c11_chars.into_iter().collect::<String>().trim().to_string();
 
-        let mut call3 = if let Some(book) = context.book {
-            if let Some(resolved) = book.lookup12(n12) {
-                format!("<{}>", resolved)
-            } else {
-                "<...>".into()
-            }
-        } else {
-            "<...>".into()
-        };
+        let mut call3 = lookup_hash12(context, n12);
 
         let (call1, call2) = if iflip == 0 {
             staged_calls.push(c11.clone());

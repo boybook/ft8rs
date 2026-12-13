@@ -8,6 +8,19 @@ use crate::decode::encode174_91::encode174_91;
 const ICOS7: [usize; 7] = [3, 1, 4, 0, 6, 5, 2];
 const GRAY_MAP: [u8; 8] = [0, 1, 3, 2, 5, 6, 4, 7];
 
+/// The systematic payload is in the first 26 data tones. Reject synthetic
+/// or missing tone arrays before using a decode as callsign evidence.
+pub(crate) fn verified_payload(tones: &[i32; 79]) -> Option<[u8; 77]> {
+    let mut bits = [0; 77];
+    for (chunk, &tone) in bits.chunks_mut(3).zip(&tones[7..]) {
+        let value = GRAY_MAP.iter().position(|&v| i32::from(v) == tone)?;
+        for (i, bit) in chunk.iter_mut().enumerate() {
+            *bit = ((value >> (2 - i)) & 1) as u8;
+        }
+    }
+    (get_ft8_tones_from_77bits(&bits) == *tones).then_some(bits)
+}
+
 #[allow(dead_code)]
 pub(crate) fn get_ft8_tones_from_77bits(msgbits: &[u8]) -> [i32; 79] {
     let codeword = encode174_91(msgbits);

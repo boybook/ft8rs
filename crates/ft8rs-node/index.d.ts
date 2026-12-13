@@ -4,6 +4,8 @@ interface BaseOptions {
   sessionId: string;
   /** Opt into same-lane history. Change on retune or receiver change. */
   streamId?: string;
+  /** Lookup-only hints for this slot (at most 128); do not enable AP. */
+  hashCalls?: readonly string[];
   /** Unix seconds at a UTC slot boundary, not HHMMSS or milliseconds. */
   slotUtcSeconds: number;
   decodeDepth?: 1 | 2 | 3;

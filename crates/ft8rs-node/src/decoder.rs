@@ -3,6 +3,7 @@ use ft8rs::{
     cancellation::Cancellation,
     decode::lib_jtdx::searchcalls::initialize_allcall7,
     stream::{
+        hash_calls::HashCalls,
         profile::{ProfileSlotState, ProfileStreamDecodeSession},
         session::{
             StreamDecodeProvenance as Source, StreamDecodedWithProvenance, StreamSlotDecodeState,
@@ -45,6 +46,8 @@ enum Slot {
 }
 
 pub(super) struct Receiver {
+    calls: HashCalls,
+    utc: i64,
     decoder: ProfileStreamDecodeSession,
     timestamp: SlotTimestamp,
     config: Config,
@@ -72,20 +75,34 @@ impl Receiver {
             return Err("JTDX callsign database unavailable".into());
         }
         let timestamp = SlotTimestamp::from_unix_seconds_utc(options.slot_utc_seconds);
-        // Do not let incomplete, replayed or unrelated slots seed a new stream.
+        let mut calls = HashCalls::default();
+        let hints = options
+            .hash_calls
+            .iter()
+            .chain(config.my_call.iter())
+            .chain(config.dx_call.iter())
+            .map(String::as_str);
+        // Only completed, forward-moving slots of the same stream may share
+        // literal calls. Residuals and AP still require an adjacent slot.
         if let Some(old) = current {
             if config.stream_id.is_some()
                 && !old.last_job.is_cancelled()
-                && old.config == config
+                && old.config.stream_id == config.stream_id
                 && old.previous == 50
-                && old.timestamp.add_seconds(15) == timestamp
+                && old.utc < options.slot_utc_seconds
             {
-                old.timestamp = timestamp;
-                old.previous = 0;
-                old.samples = 0;
-                return Ok(());
+                if old.config == config && old.timestamp.add_seconds(15) == timestamp {
+                    old.calls.begin_slot(options.slot_utc_seconds, hints);
+                    old.utc = options.slot_utc_seconds;
+                    old.timestamp = timestamp;
+                    old.previous = 0;
+                    old.samples = 0;
+                    return Ok(());
+                }
+                calls = std::mem::take(&mut old.calls);
             }
         }
+        calls.begin_slot(options.slot_utc_seconds, hints);
         let decoder = ProfileStreamDecodeSession::new(StreamDecodeConfig {
             profile,
             ndepth: config.decode_depth as usize,
@@ -105,6 +122,8 @@ impl Receiver {
             ..Default::default()
         });
         *current = Some(Self {
+            calls,
+            utc: options.slot_utc_seconds,
             decoder,
             timestamp,
             config,
@@ -136,6 +155,16 @@ impl Receiver {
             return Err("invalid stage or decreasing PCM window".into());
         }
         let t = &this.timestamp;
+        let calls = &mut this.calls;
+        let mut emit = |row: &StreamDecodedWithProvenance| {
+            if let Some(text) = calls.resolve(&row.decode) {
+                let mut resolved = row.clone();
+                resolved.decode.msg = text;
+                emit(&resolved)
+            } else {
+                emit(row)
+            }
+        };
         // A short schedule still needs the N41 initialization and the N47
         // residual: N50 copies its entire cleaned prefix from that buffer.
         if this.previous == 0 {
