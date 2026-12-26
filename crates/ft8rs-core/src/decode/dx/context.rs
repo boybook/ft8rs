@@ -620,6 +620,7 @@ mod tests {
 
     fn row(freq: f64, msg: &str) -> StreamDecodedMessage {
         StreamDecodedMessage {
+            metadata: None,
             freq,
             dt: 0.2,
             snr: -10.0,

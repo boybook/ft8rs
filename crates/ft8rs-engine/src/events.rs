@@ -104,6 +104,7 @@ mod tests {
         let record = DecodeRecord {
             timestamp: SlotTimestamp::parse("120000").unwrap(),
             row: StreamDecodedMessage {
+                metadata: None,
                 freq: 1000.0,
                 dt: 0.0,
                 snr: -10.0,

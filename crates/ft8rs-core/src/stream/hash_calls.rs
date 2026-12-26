@@ -95,6 +95,7 @@ mod tests {
 
     fn row(msg: &str) -> StreamDecodedMessage {
         StreamDecodedMessage {
+            metadata: None,
             msg: msg.to_owned(),
             itone: get_ft8_tones_from_77bits(&pack77(msg)),
             freq: 1000.0,

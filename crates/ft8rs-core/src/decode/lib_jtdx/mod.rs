@@ -360,6 +360,7 @@ impl JtdxStreamDecodeSession {
                         is_standard_context_call(band_config.mycall.as_deref()),
                     );
                     let message = StreamDecodedMessage {
+                        metadata: Some(result.metadata.clone()),
                         freq: result.freq as f64,
                         dt: result.dt as f64,
                         snr: result.snr as f64,

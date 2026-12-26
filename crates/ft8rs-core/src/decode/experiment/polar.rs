@@ -190,6 +190,10 @@ pub(crate) fn recover(
                         break 'candidates;
                     }
                     emit(&StreamDecodedMessage {
+                        metadata: Some(crate::stream::session::DecodeMetadata {
+                            sync_source: Some("polar-fit".into()),
+                            ..Default::default()
+                        }),
                         freq: row.f,
                         dt: row.dt,
                         snr: 10.0 * (fit.rho * 200.0 / 2500.0).log10(),

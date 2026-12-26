@@ -124,6 +124,8 @@ mod tests {
         provenance: Provenance,
     ) {
         store.admit(SharedDecodeCandidate {
+            tones: [0; 79],
+            metadata: None,
             source: DecoderId::WSJTX,
             provenance,
             message: msg.to_string(),

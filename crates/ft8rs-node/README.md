@@ -138,3 +138,47 @@ unwinding: a caught Rust panic rejects the job and discards its receiver. This
 cannot isolate aborts, memory exhaustion, stack overflows or native crashes.
 
 No FT4 or transmit.
+
+### Per-observation metadata and Hybrid completion
+
+A message ID is unique within one DecodeSession. Store emitted messages by
+messageId, including N41 rows. At N50, apply each confidenceUpdates entry by
+ID to the same session. This array is independent of newMessages and can
+refer to earlier stages even if N50 emitted nothing. No callback is replayed.
+A missing update means no classification is available. Cancelled sessions
+have no final evidence. Discard the index before starting the next session.
+
+```js
+const observations = new Map();
+for (const [stage, audio] of windows) {
+  const result = await session.decodeStage(audio, stage, row => {
+    observations.set(row.messageId, { row });
+  });
+  for (const update of result.confidenceUpdates ?? []) {
+    const observation = observations.get(update.messageId);
+    if (observation) observation.consensus = update;
+  }
+}
+```
+
+* quality is the optional JTDX filter score on that observation, not a
+  probability. BP uses only the hard error term. Only OSD reports dmin.
+  A different decoder's quality stays on its own evidence entry.
+* confidence is the final Hybrid evidence tier. sources lists contributing
+  families, including dependent evidence. Only the core determines the tier.
+  importEligible describes internal decoder history, never permission to transmit.
+* payloadBits is the candidate's 77 bits, including assisted candidates.
+  Only i3 = 0 has an n3 subtype. Text can be split or hash-resolved afterwards.
+  special and hashMessage are optional JTDX parser flags. apType is the
+  positive native mask code when known. itone holds 79 candidate tones.
+* Compare sync only within a syncSource. Template constants, missing
+  measurements and all-zero tone buffers are omitted. Zero error counts
+  and measured endpoint scores are valid.
+
+The winning BP or OSD pass supplies `fecMethod` and `apBitCount` on a
+message and on each available Hybrid evidence observation. Zero means the
+actual winning mask had no set bits. Missing means no such pass was
+recorded. Template matches can supply hard errors without FEC metadata.
+Each observation retains its own `payloadBits`, `apType`, `hardErrors`,
+`dmin` and `quality` when available. A family count alone cannot establish
+independent agreement. Check the individual observations and payloads.

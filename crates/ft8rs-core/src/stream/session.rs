@@ -318,6 +318,8 @@ impl StreamDecodeConfig {
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct StreamDecodedMessage {
+    #[serde(default)]
+    pub metadata: Option<DecodeMetadata>,
     pub freq: f64,
     pub dt: f64,
     pub snr: f64,
@@ -325,6 +327,55 @@ pub struct StreamDecodedMessage {
     pub sync: f64,
     #[serde(with = "crate::stream::fixed_array")]
     pub itone: [i32; 79],
+}
+
+/// Measurements are attached at the producer, before assisted paths can
+/// substitute constants for missing metrics.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DecodeMetadata {
+    /// Count from the winning FEC pass. None on paths without a measured mask.
+    #[serde(default)]
+    pub ap_bit_count: Option<u32>,
+    pub payload: Vec<u8>,
+    pub hard_errors: Option<u32>,
+    pub dmin: Option<f32>,
+    pub quality: Option<f32>,
+    pub ap_type: Option<i32>,
+    pub special: Option<bool>,
+    pub hash_message: Option<bool>,
+    pub sync_source: Option<String>,
+}
+
+impl DecodeMetadata {
+    pub fn fec_method(&self) -> Option<&'static str> {
+        self.ap_bit_count
+            .map(|_| if self.dmin.is_some() { "osd" } else { "bp" })
+    }
+
+    pub(crate) fn template(errors: i32) -> Self {
+        Self {
+            hard_errors: u32::try_from(errors).ok(),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn wsjtx(
+        bits: &[u8],
+        errors: usize,
+        dmin: Option<f32>,
+        ap: usize,
+        mask: &[i8],
+    ) -> Self {
+        Self {
+            payload: bits[..77].to_vec(),
+            ap_bit_count: Some(mask.iter().filter(|&&v| v != 0).count() as u32),
+            hard_errors: Some(errors as u32),
+            dmin,
+            ap_type: (ap > 0).then_some(ap as i32),
+            sync_source: Some("wsjtx".into()),
+            ..Self::default()
+        }
+    }
 }
 
 /// AP mask used by a successful classic WSJT-X candidate decode.
@@ -770,6 +821,9 @@ impl StreamDecodeSession {
                         let key = normal(&r.msg);
                         if state.seen.insert(key) {
                             let decode = StreamDecodedMessage {
+                                metadata: Some(crate::stream::session::DecodeMetadata::template(
+                                    r.nharderrors,
+                                )),
                                 freq: r.freq,
                                 dt: r.dt,
                                 snr: r.snr,
@@ -811,6 +865,7 @@ impl StreamDecodeSession {
             let key = normal(&r.msg);
             if state.seen.insert(key) {
                 let decode = StreamDecodedMessage {
+                    metadata: None,
                     freq: r.freq,
                     dt: r.dt,
                     snr: r.snr,
@@ -1108,6 +1163,7 @@ where
     let mut itone = [0i32; 79];
     itone.copy_from_slice(&d.itone[..79]);
     let decode = StreamDecodedMessage {
+        metadata: d.metadata.clone(),
         freq: d.freq,
         dt: d.dt,
         snr: d.snr,

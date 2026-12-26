@@ -1,6 +1,7 @@
 //! Target-only orchestration using isolated decoder sessions.
 use crate::decode::cooperative::observation::{
-    jtdx_branch_configs, NativeObservation, ObservationHistory, ObservationId,
+    jtdx_branch_configs, observation_provenance, NativeObservation, ObservationHistory,
+    ObservationId,
 };
 use crate::decode::cooperative::{OutputLedger, SignalSource};
 use crate::decode::lib_jtdx::JtdxStreamDecodeSession;
@@ -309,12 +310,11 @@ impl DxStreamDecodeSession {
                         samples,
                         jtdx_checkpoint.then_some(&mut checkpoint),
                         |row| {
-                            let row = &row.decode;
                             listen_tx
                                 .send(Event::Row(
                                     0,
-                                    Box::new(row.clone()),
-                                    StreamDecodeProvenance::Unknown,
+                                    Box::new(row.decode.clone()),
+                                    row.provenance.for_jtdx_display(),
                                 ))
                                 .map_err(|_| "DX event receiver closed".to_string())
                         },
@@ -457,7 +457,7 @@ impl DxStreamDecodeSession {
                                     &mut ledger,
                                     &row.decode,
                                     observation_source(source),
-                                    observation_provenance(row.provenance),
+                                    observation_provenance(source, &row),
                                     &mut output_error,
                                     &mut on_decode,
                                 );
@@ -515,7 +515,7 @@ impl DxStreamDecodeSession {
                                     &mut ledger,
                                     &row.decode,
                                     observation_source(source),
-                                    observation_provenance(row.provenance),
+                                    observation_provenance(source, &row),
                                     &mut output_error,
                                     &mut on_decode,
                                 );
@@ -588,13 +588,7 @@ impl DxStreamDecodeSession {
                         diagnostics.rejected_empty_call_rows += 1;
                         continue;
                     }
-                    let provenance = if source == ObservationId::Wsjtx
-                        && row.provenance == StreamDecodeProvenance::Regular
-                    {
-                        StreamDecodeProvenance::Unknown
-                    } else {
-                        row.provenance
-                    };
+                    let provenance = observation_provenance(source, row);
                     emit_target(
                         &snapshot,
                         &mut ledger,
@@ -695,14 +689,6 @@ fn observation_source(id: ObservationId) -> SignalSource {
 fn observation_index(id: ObservationId) -> usize {
     usize::from(id != ObservationId::Wsjtx)
 }
-fn observation_provenance(provenance: StreamDecodeProvenance) -> StreamDecodeProvenance {
-    if provenance == StreamDecodeProvenance::PlusCompatibility {
-        provenance
-    } else {
-        StreamDecodeProvenance::Unknown
-    }
-}
-
 fn observe_native(
     mut session: NativeObservation<'_>,
     id: ObservationId,

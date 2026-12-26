@@ -108,6 +108,7 @@ pub(super) fn regular_decode(
                     config,
                     book,
                     0,
+                    &apmask,
                     isubp2,
                 ) {
                     return Some(result);
@@ -250,6 +251,7 @@ pub(super) fn regular_decode(
                     config,
                     book,
                     iaptype,
+                    &ap.apmask,
                     isubp2,
                 ) {
                     return Some(result);

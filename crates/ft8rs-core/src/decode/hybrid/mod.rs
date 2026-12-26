@@ -3,7 +3,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::decode::cooperative::observation::jtdx_branch_configs;
+use crate::decode::cooperative::observation::{
+    jtdx_branch_configs, observation_provenance, ObservationId,
+};
 use crate::decode::cooperative::recovery::{self, CancellationStats};
 use crate::decode::cooperative::{same_signal, OutputLedger, SignalSource};
 use crate::decode::lib_jtdx::JtdxStreamDecodeSession;
@@ -76,7 +78,7 @@ enum WorkerEvent {
         SignalSource,
         Result<Vec<StreamDecodedWithProvenance>, String>,
     ),
-    AgcRow(StreamDecodedMessage),
+    AgcRow(StreamDecodedWithProvenance),
     AgcDone(Result<Vec<StreamDecodedWithProvenance>, String>),
     Recovered(SignalSource, StreamDecodedMessage),
     RecoveryDone(Result<CancellationStats, String>),
@@ -301,9 +303,7 @@ impl HybridStreamDecodeSession {
         self.wsjtx
             .decode_slot_nzhsym41_tagged(timestamp, &mut state.0, samples, |row| {
                 let mut tagged = row.clone();
-                if tagged.provenance == StreamDecodeProvenance::Regular {
-                    tagged.provenance = StreamDecodeProvenance::Unknown;
-                }
+                tagged.provenance = observation_provenance(ObservationId::Wsjtx, row);
                 on_decode(&tagged)?;
                 self.early.push(tagged);
                 Ok(())
@@ -466,9 +466,8 @@ impl HybridStreamDecodeSession {
                                 }
                                 Some(row) => {
                                     let mut tagged = row.clone();
-                                    if tagged.provenance == StreamDecodeProvenance::Regular {
-                                        tagged.provenance = StreamDecodeProvenance::Unknown;
-                                    }
+                                    tagged.provenance =
+                                        observation_provenance(ObservationId::Wsjtx, row);
                                     let event = WorkerEvent::Row(
                                         SignalSource::Wsjtx,
                                         tagged.decode.clone(),
@@ -520,7 +519,7 @@ impl HybridStreamDecodeSession {
                             j_tx.send(WorkerEvent::Row(
                                 SignalSource::Jtdx,
                                 row.clone(),
-                                StreamDecodeProvenance::Unknown,
+                                tagged.provenance.for_jtdx_display(),
                             ))
                             .map_err(|_| "hybrid event receiver closed".to_string())
                         },
@@ -540,9 +539,8 @@ impl HybridStreamDecodeSession {
                         samples,
                         jtdx_checkpoint_enabled.then_some(&mut checkpoint),
                         |tagged| {
-                            let row = &tagged.decode;
                             agc_tx
-                                .send(WorkerEvent::AgcRow(row.clone()))
+                                .send(WorkerEvent::AgcRow(tagged.clone()))
                                 .map_err(|_| "hybrid event receiver closed".to_string())
                         },
                     )
@@ -603,7 +601,7 @@ impl HybridStreamDecodeSession {
                             j_seen.push(row.clone());
                         }
                         if !realtime && source == SignalSource::Jtdx && w_rows.is_none() {
-                            pending_j.push(row);
+                            pending_j.push((row, provenance));
                         } else {
                             publish(
                                 &mut ledger,
@@ -628,12 +626,12 @@ impl HybridStreamDecodeSession {
                         };
                         if source == SignalSource::Wsjtx {
                             w_rows = Some(tagged);
-                            for row in pending_j.drain(..) {
+                            for (row, provenance) in pending_j.drain(..) {
                                 publish(
                                     &mut ledger,
                                     SignalSource::Jtdx,
                                     &row,
-                                    StreamDecodeProvenance::Unknown,
+                                    provenance,
                                     &mut output_error,
                                     &mut on_decode,
                                 );
@@ -649,8 +647,8 @@ impl HybridStreamDecodeSession {
                             publish(
                                 &mut ledger,
                                 SignalSource::Jtdx,
-                                &row,
-                                StreamDecodeProvenance::Unknown,
+                                &row.decode,
+                                row.provenance.for_jtdx_display(),
                                 &mut output_error,
                                 &mut on_decode,
                             );
@@ -1185,7 +1183,11 @@ fn admit_tagged_rows(
     for row in rows {
         store.admit(shared_decode_candidate(
             decoder,
-            provenance_from_stream(row.provenance),
+            provenance_from_stream(if decoder == DecoderId::WSJTX {
+                row.provenance
+            } else {
+                row.provenance.for_jtdx_display()
+            }),
             &row.decode,
         ));
     }
@@ -1214,6 +1216,8 @@ fn shared_decode_candidate(
     row: &StreamDecodedMessage,
 ) -> SharedDecodeCandidate {
     SharedDecodeCandidate {
+        tones: row.itone,
+        metadata: row.metadata.clone(),
         source,
         provenance,
         message: row.msg.clone(),
@@ -1488,6 +1492,7 @@ mod tests {
 
     fn decoded(freq: f64, dt: f64, msg: &str) -> StreamDecodedMessage {
         StreamDecodedMessage {
+            metadata: None,
             freq,
             dt,
             snr: 0.0,

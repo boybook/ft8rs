@@ -48,6 +48,7 @@ pub(crate) use self::twkfreq1::twkfreq1;
 
 #[derive(Clone)]
 pub struct DecodedMessage {
+    pub metadata: Option<crate::stream::session::DecodeMetadata>,
     pub freq: f64,
     pub dt: f64,
     pub snr: f64,
@@ -91,6 +92,7 @@ pub(super) struct Candidate {
 }
 
 pub(super) struct Ft8bResult {
+    pub metadata: crate::stream::session::DecodeMetadata,
     pub(super) msg: String,
     pub(super) ap_type: usize,
     pub(super) freq: f64,
@@ -361,6 +363,7 @@ fn decode_from_f64(
                 if seen_messages.insert(message_key) {
                     ndecodes_total += 1;
                     let message = DecodedMessage {
+                        metadata: Some(r.metadata.clone()),
                         freq: r.freq,
                         dt: r.dt - 0.5,
                         snr: r.snr,

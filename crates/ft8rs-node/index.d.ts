@@ -33,6 +33,26 @@ export type SessionOptions = BaseOptions & (
 export type DecodeProfile = NonNullable<SessionOptions['profile']>;
 
 export interface Message {
+  fecMethod?: 'bp' | 'osd';
+  apBitCount?: number;
+  /** Unique within a session, including across stages. */
+  messageId: number;
+  payloadBits?: string;
+  i3?: number;
+  /** Only meaningful for type 0. */
+  n3?: number;
+  freeText?: boolean;
+  special?: boolean;
+  hashMessage?: boolean;
+  apType?: number;
+  hardErrors?: number;
+  /** Measured OSD distance only. */
+  dmin?: number;
+  /** JTDX filter score, not a probability. */
+  quality?: number;
+  sync?: number;
+  syncSource?: 'wsjtx' | 'jtdx' | 'experiment-fit' | 'polar-fit';
+  itone?: number[];
   text: string;
   snr: number;
   deltaTime: number;
@@ -42,7 +62,32 @@ export interface Message {
     | 'a1' | 'a2' | 'a3' | 'a4' | 'a5' | 'a6' | 'a7' | 'a8';
 }
 
+export interface ConfidenceUpdate {
+  messageId: number;
+  confidence: 'confirmed-multi' | 'confirmed-regular' | 'confirmed-ap' | 'assisted' | 'speculative';
+  sources: string[];
+  importEligible: boolean;
+  evidence: {
+    fecMethod?: 'bp' | 'osd';
+    apBitCount?: number;
+    apType?: number;
+    payloadBits?: string;
+    hardErrors?: number;
+    dmin?: number;
+    quality?: number;
+    source: string;
+    provenance: string;
+    text: string;
+    snrDb: number;
+    deltaFrequency: number;
+    deltaTime: number;
+  }[];
+}
+
 export interface StageResult {
+  /** Final Hybrid evidence for this entire session, including earlier stages.
+   * Missing entries have no available classification. Never replay newMessages. */
+  confidenceUpdates?: ConfidenceUpdate[];
   stage: DecodeStage;
   newMessages: Message[];
   processingTimeMs: number;

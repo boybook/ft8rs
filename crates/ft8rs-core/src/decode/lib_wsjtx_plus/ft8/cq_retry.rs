@@ -366,6 +366,13 @@ fn decode_cq(
         return None;
     }
     Some(Ft8bResult {
+        metadata: crate::stream::session::DecodeMetadata::wsjtx(
+            &result.message91,
+            result.nharderrors,
+            result.dmin,
+            1,
+            &workspace.apmask,
+        ),
         msg,
         ap_type: 1,
         freq,

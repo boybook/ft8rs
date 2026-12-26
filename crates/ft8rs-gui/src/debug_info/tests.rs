@@ -176,6 +176,7 @@ fn export_round_trips_audio_and_keeps_late_decodes_and_logs_for_their_slot() {
         &DecodeRecord {
             timestamp: slot_timestamp(slot),
             row: StreamDecodedMessage {
+                metadata: None,
                 freq: 1200.0,
                 dt: 0.3,
                 snr: -17.0,

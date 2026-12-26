@@ -168,6 +168,7 @@ mod tests {
     #[test]
     fn builds_decode_packet_header_and_payload_shape() {
         let row = StreamDecodedMessage {
+            metadata: None,
             freq: 1501.7,
             dt: -0.3,
             snr: -17.4,

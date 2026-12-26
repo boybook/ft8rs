@@ -198,6 +198,8 @@ mod tests {
         snr: i32,
     ) {
         store.admit(SharedDecodeCandidate {
+            tones: [0; 79],
+            metadata: None,
             source,
             provenance,
             message: msg.to_string(),

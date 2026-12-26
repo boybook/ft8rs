@@ -50,6 +50,7 @@ pub struct Ft8bCandidateContext {
 
 #[derive(Clone, Debug)]
 pub struct Ft8bDecodeResult {
+    pub metadata: crate::stream::session::DecodeMetadata,
     pub msg37: String,
     pub msg37_2: String,
     pub l_free_text: bool,

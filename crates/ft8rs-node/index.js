@@ -167,7 +167,7 @@ class Session {
           }
           if (err) return reject(err);
           if (!event.message) {
-            return resolve({ stage, newMessages, processingTimeMs: event.processingTimeMs, skipped: false });
+            return resolve({ stage, newMessages, confidenceUpdates: event.confidenceUpdates, processingTimeMs: event.processingTimeMs, skipped: false });
           }
           newMessages.push(event.message);
           try {

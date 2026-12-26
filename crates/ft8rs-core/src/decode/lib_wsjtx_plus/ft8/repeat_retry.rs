@@ -68,6 +68,7 @@ impl RepeatHistory {
                         })
                     {
                         recovered.push(StreamDecodedMessage {
+                            metadata: None,
                             freq: found.freq,
                             dt: found.dt,
                             snr: template_snr(found.power, a7_xbase(found.freq, sbase)),

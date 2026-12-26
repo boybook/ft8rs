@@ -287,6 +287,7 @@ mod tests {
         };
         StreamDecodedWithProvenance {
             decode: StreamDecodedMessage {
+                metadata: None,
                 freq,
                 dt: 0.2,
                 snr: -5.0,

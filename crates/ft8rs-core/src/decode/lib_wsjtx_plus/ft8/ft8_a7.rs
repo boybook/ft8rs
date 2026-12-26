@@ -34,10 +34,6 @@ pub struct ApDecodeResult {
     pub freq: f64,
     pub dt: f64,
     pub snr: f64,
-    #[expect(
-        dead_code,
-        reason = "retained classic facade; internal plus harness uses staged calls"
-    )]
     pub nharderrors: i32,
 }
 

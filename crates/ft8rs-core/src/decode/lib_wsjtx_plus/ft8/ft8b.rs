@@ -261,6 +261,13 @@ fn decode_metrics(
         itone[i] = tones[i] as i32;
     }
     Some(Ft8bResult {
+        metadata: crate::stream::session::DecodeMetadata::wsjtx(
+            &result.message91,
+            result.nharderrors,
+            result.dmin,
+            ap_type,
+            &workspace.apmask,
+        ),
         msg,
         ap_type,
         freq: f1,

@@ -251,6 +251,7 @@ pub(crate) fn osd_decode174_91(llr: &[f32], apmask: &[i8], norder: usize) -> Opt
     }
 
     Some(DecodeResult {
+        dmin: Some(dmin),
         message91: bits91,
         cw: final_cw,
         nharderrors: nhe,

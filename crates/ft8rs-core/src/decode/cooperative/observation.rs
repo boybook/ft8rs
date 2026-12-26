@@ -73,6 +73,28 @@ impl NativeObservation<'_> {
     }
 }
 
+/// Keep provenance from a tagged native observer. A regular WSJT-X
+/// result must identify the unmasked winning FEC pass before it can
+/// participate in cross-decoder confirmation.
+pub(crate) fn observation_provenance(
+    source: ObservationId,
+    row: &StreamDecodedWithProvenance,
+) -> StreamDecodeProvenance {
+    if source != ObservationId::Wsjtx {
+        return row.provenance.for_jtdx_display();
+    }
+    if row.provenance == StreamDecodeProvenance::Regular
+        && !row
+            .decode
+            .metadata
+            .as_ref()
+            .is_some_and(|m| m.ap_bit_count == Some(0) && m.ap_type.is_none())
+    {
+        return StreamDecodeProvenance::Unknown;
+    }
+    row.provenance
+}
+
 pub(crate) fn jtdx_branch_configs(config: &StreamDecodeConfig) -> [StreamDecodeConfig; 2] {
     let mut no_agc = config.clone_for_profile_jtdx();
     no_agc.nagcc = false;

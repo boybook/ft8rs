@@ -144,6 +144,7 @@ pub(super) fn event(response: Response) -> Result<Option<EngineEvent>, String> {
         } => EngineEvent::Decode(DecodeRecord {
             timestamp: SlotTimestamp::parse(&timestamp)?,
             row: StreamDecodedMessage {
+                metadata: None,
                 freq,
                 dt,
                 snr,

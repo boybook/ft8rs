@@ -494,6 +494,7 @@ fn native_models_use_original_tones_and_keep_private_audio() {
     }
     let original = audio.clone();
     let seed = StreamDecodedMessage {
+        metadata: None,
         freq: row.f,
         dt: row.dt,
         snr: -5.0,

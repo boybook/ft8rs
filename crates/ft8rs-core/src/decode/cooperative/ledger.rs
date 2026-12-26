@@ -10,29 +10,56 @@ pub(crate) enum SignalSource {
     Recovery,
 }
 
-pub fn same_signal(a: &StreamDecodedMessage, b: &StreamDecodedMessage) -> bool {
-    (a.freq - b.freq).abs() <= 5.0 && (a.dt - b.dt).abs() <= 0.3 && same_message(a, b)
+/// Both the emission ledger and the evidence store use this identity.
+pub(crate) struct SignalRef<'a> {
+    pub text: &'a str,
+    pub tones: &'a [i32; 79],
+    pub freq: f64,
+    pub dt: f64,
 }
 
-fn same_message(a: &StreamDecodedMessage, b: &StreamDecodedMessage) -> bool {
-    let same_text = normalize_message(&a.msg) == normalize_message(&b.msg);
+impl<'a> From<&'a StreamDecodedMessage> for SignalRef<'a> {
+    fn from(row: &'a StreamDecodedMessage) -> Self {
+        Self {
+            text: &row.msg,
+            tones: &row.itone,
+            freq: row.freq,
+            dt: row.dt,
+        }
+    }
+}
+
+impl SignalRef<'_> {
+    pub(crate) fn matches(&self, other: &SignalRef<'_>, tolerance: f64) -> bool {
+        (self.freq - other.freq).abs() <= tolerance
+            && (self.dt - other.dt).abs() <= 0.3
+            && same_message(self.text, self.tones, other.text, other.tones)
+    }
+}
+
+pub fn same_signal(a: &StreamDecodedMessage, b: &StreamDecodedMessage) -> bool {
+    SignalRef::from(a).matches(&b.into(), 5.0)
+}
+
+fn same_message(a: &str, a_tones: &[i32; 79], b: &str, b_tones: &[i32; 79]) -> bool {
+    let same_text = normalize_message(a) == normalize_message(b);
     // Keep the established semantic matching for fully resolved messages,
     // including equivalent native formats and hash-brace display variants.
-    if same_text && !a.msg.contains("<...>") {
+    if same_text && !a.contains("<...>") {
         return true;
     }
-    let complete_a = complete_native_tones(&a.itone);
-    let complete_b = complete_native_tones(&b.itone);
+    let complete_a = complete_native_tones(a_tones);
+    let complete_b = complete_native_tones(b_tones);
     if same_text {
         // Equal placeholders need not contain the same transmitted hash.
-        return !complete_a || !complete_b || a.itone == b.itone;
+        return !complete_a || !complete_b || a_tones == b_tones;
     }
     // Never re-encode <...>: that would discard the actual transmitted hash.
-    if a.itone != b.itone || !complete_a || !complete_b {
+    if a_tones != b_tones || !complete_a || !complete_b {
         return false;
     }
-    let a_words: Vec<_> = a.msg.split_whitespace().collect();
-    let b_words: Vec<_> = b.msg.split_whitespace().collect();
+    let a_words: Vec<_> = a.split_whitespace().collect();
+    let b_words: Vec<_> = b.split_whitespace().collect();
     let a_unknown = a_words.contains(&"<...>");
     let b_unknown = b_words.contains(&"<...>");
     if a_words.len() != b_words.len() || a_unknown == b_unknown {
@@ -92,11 +119,11 @@ impl OutputLedger {
         row: &StreamDecodedMessage,
         provenance: StreamDecodeProvenance,
     ) -> bool {
-        if let Some(index) = self.rows.iter().position(|old| {
-            (old.decode.freq - row.freq).abs() <= self.freq_tolerance
-                && (old.decode.dt - row.dt).abs() <= 0.3
-                && same_message(&old.decode, row)
-        }) {
+        if let Some(index) = self
+            .rows
+            .iter()
+            .position(|old| SignalRef::from(&old.decode).matches(&row.into(), self.freq_tolerance))
+        {
             if !self.sources[index].contains(&source) {
                 self.sources[index].push(source);
             }
@@ -134,6 +161,7 @@ mod tests {
     use super::*;
     fn row(freq: f64, msg: &str) -> StreamDecodedMessage {
         StreamDecodedMessage {
+            metadata: None,
             freq,
             dt: 0.2,
             snr: -10.0,

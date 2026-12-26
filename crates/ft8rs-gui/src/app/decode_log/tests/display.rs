@@ -374,6 +374,7 @@ fn local_fixture_row(wire: &str, decoded: &str) -> Row {
     local_decode_row(ft8rs_engine::protocol::DecodeRecord {
         timestamp: ft8rs::SlotTimestamp::parse("120000").unwrap(),
         row: ft8rs::stream::StreamDecodedMessage {
+            metadata: None,
             freq: 1002.0,
             dt: 0.1,
             snr: -20.0,

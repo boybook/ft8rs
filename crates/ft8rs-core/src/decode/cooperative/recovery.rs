@@ -137,6 +137,7 @@ mod tests {
     use super::*;
     fn seed(msg: &str) -> StreamDecodedMessage {
         StreamDecodedMessage {
+            metadata: None,
             freq: 1000.0,
             dt: 0.0,
             snr: -10.0,

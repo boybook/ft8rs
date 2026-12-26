@@ -100,6 +100,7 @@ pub(crate) fn bp_decode174_91_with_posteriors(
                 }
                 return BPResult {
                     decoded: Some(DecodeResult {
+                        dmin: None,
                         message91: bits91,
                         cw: cw.iter().map(|&b| b as u8).collect(),
                         nharderrors,

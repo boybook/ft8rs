@@ -53,6 +53,7 @@ const FINAL_RETRY_CANDIDATES: usize = 64;
 
 #[derive(Clone)]
 pub struct DecodedMessage {
+    pub metadata: Option<crate::stream::session::DecodeMetadata>,
     pub(super) ap_type: usize,
     pub freq: f64,
     pub dt: f64,
@@ -103,6 +104,7 @@ pub(super) struct Candidate {
 
 #[derive(Clone)]
 pub(super) struct Ft8bResult {
+    pub metadata: crate::stream::session::DecodeMetadata,
     pub(super) msg: String,
     pub(super) ap_type: usize,
     pub(super) freq: f64,
@@ -385,6 +387,7 @@ fn decode_from_f64(
                 if seen_messages.insert(message_key) {
                     ndecodes_total += 1;
                     let message = DecodedMessage {
+                        metadata: Some(r.metadata.clone()),
                         ap_type: r.ap_type,
                         freq: r.freq,
                         dt: r.dt - 0.5,
@@ -577,6 +580,7 @@ fn near_reported(candidate: &Candidate, base: &[crate::StreamDecodedMessage]) ->
 
 fn retry_message(row: Ft8bResult, sync: f64) -> DecodedMessage {
     DecodedMessage {
+        metadata: Some(row.metadata),
         ap_type: row.ap_type,
         freq: row.freq,
         dt: row.dt - 0.5,

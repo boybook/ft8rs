@@ -14,6 +14,7 @@ pub struct DecodeResult {
     pub message91: Vec<u8>,
     pub cw: Vec<u8>,
     pub nharderrors: usize,
+    pub dmin: Option<f32>,
 }
 
 /// Hybrid BP + OSD decoder.

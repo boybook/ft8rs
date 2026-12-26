@@ -13,6 +13,7 @@ pub(crate) struct BpDecodeResult {
     pub(crate) cw: [u8; N],
     pub(crate) nharderror: isize,
     pub(crate) dmin: f32,
+    pub(crate) osd: bool,
 }
 
 #[expect(
@@ -84,6 +85,7 @@ pub(crate) fn bpdecode174_91(
                     cw,
                     nharderror,
                     dmin: 0.0,
+                    osd: false,
                 });
             }
         }

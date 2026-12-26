@@ -653,6 +653,9 @@ impl StreamDecodeSession {
                         let key = normal(&r.msg);
                         if state.seen.insert(key) {
                             let decode = StreamDecodedMessage {
+                                metadata: Some(crate::stream::session::DecodeMetadata::template(
+                                    r.nharderrors,
+                                )),
                                 freq: r.freq,
                                 dt: r.dt,
                                 snr: r.snr,
@@ -702,6 +705,7 @@ impl StreamDecodeSession {
             let key = normal(&r.msg);
             if state.seen.insert(key) {
                 let decode = StreamDecodedMessage {
+                    metadata: None,
                     freq: r.freq,
                     dt: r.dt,
                     snr: r.snr,
@@ -742,6 +746,9 @@ impl StreamDecodeSession {
                 push_compatibility_decode(
                     state,
                     StreamDecodedMessage {
+                        metadata: Some(crate::stream::session::DecodeMetadata::template(
+                            r.nharderrors,
+                        )),
                         freq: r.freq,
                         dt: r.dt,
                         snr: r.snr,
@@ -760,6 +767,7 @@ impl StreamDecodeSession {
             push_compatibility_decode(
                 state,
                 StreamDecodedMessage {
+                    metadata: None,
                     freq: r.freq,
                     dt: r.dt,
                     snr: r.snr,
@@ -924,6 +932,9 @@ impl StreamDecodeSession {
             emit_decode(
                 &mut state.merged,
                 StreamDecodedMessage {
+                    metadata: Some(crate::stream::session::DecodeMetadata::template(
+                        row.nharderrors,
+                    )),
                     freq: row.freq,
                     dt: row.dt,
                     snr: row.snr,
@@ -1293,6 +1304,7 @@ fn stream_decode(d: &DecodedMessage) -> StreamDecodedMessage {
     let mut itone = [0i32; 79];
     itone.copy_from_slice(&d.itone[..79]);
     StreamDecodedMessage {
+        metadata: d.metadata.clone(),
         freq: d.freq,
         dt: d.dt,
         snr: d.snr,

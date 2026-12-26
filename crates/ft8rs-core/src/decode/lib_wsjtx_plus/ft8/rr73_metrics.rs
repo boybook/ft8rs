@@ -349,6 +349,13 @@ pub(in crate::decode::lib_wsjtx_plus) fn recover_rr73(
                     let xbase = spectrum_noise_power(&sbase, f)?;
                     let (_, snr) = compute_snr(&workspace.s8, &tones, xbase);
                     return Some(StreamDecodedMessage {
+                        metadata: Some(crate::stream::session::DecodeMetadata::wsjtx(
+                            bits,
+                            result.nharderrors,
+                            result.dmin,
+                            0,
+                            &[0; N_LDPC],
+                        )),
                         freq: f,
                         dt: (time + dt - 1) as f64 * DT2 - 0.5,
                         msg,

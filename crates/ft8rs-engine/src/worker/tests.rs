@@ -726,6 +726,7 @@ fn ipc_roundtrip_preserves_every_config_and_decode_field() {
     let record = DecodeRecord {
         timestamp: SlotTimestamp::parse("261030_120000").unwrap(),
         row: StreamDecodedMessage {
+            metadata: None,
             freq: 1000.1234567890123,
             dt: -0.1234567890123,
             snr: -20.1234567890123,

@@ -1,4 +1,4 @@
-use crate::decode::cooperative::normalize_message;
+use crate::decode::cooperative::{ledger::SignalRef, normalize_message};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DecoderId(pub &'static str);
@@ -45,6 +45,8 @@ pub enum DecodeConfidence {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DecodeEvidence {
+    pub tones: [i32; 79],
+    pub metadata: Option<crate::stream::session::DecodeMetadata>,
     pub source: DecoderId,
     pub provenance: Provenance,
     pub message: String,
@@ -67,14 +69,17 @@ pub struct SharedDecode {
     pub import_eligible: bool,
 }
 
-#[derive(Clone, Debug)]
-pub struct SharedDecodeCandidate {
-    pub source: DecoderId,
-    pub provenance: Provenance,
-    pub message: String,
-    pub freq_hz: f64,
-    pub dt_sec: f64,
-    pub snr_db: i32,
+pub type SharedDecodeCandidate = DecodeEvidence;
+
+impl DecodeEvidence {
+    fn signal(&self) -> SignalRef<'_> {
+        SignalRef {
+            text: &self.message,
+            tones: &self.tones,
+            freq: self.freq_hz,
+            dt: self.dt_sec,
+        }
+    }
 }
 
 #[derive(Clone, Default, Debug)]
@@ -97,40 +102,32 @@ impl SharedEvidenceStore {
             return;
         }
         let normalized_message = normalize_message(&candidate.message);
-        let evidence = DecodeEvidence {
-            source: candidate.source,
-            provenance: candidate.provenance,
-            message: candidate.message.clone(),
-            snr_db: candidate.snr_db,
-            freq_hz: candidate.freq_hz,
-            dt_sec: candidate.dt_sec,
-        };
-        if let Some(existing) = self.rows.iter_mut().find(|row| {
-            row.normalized_message == normalized_message
-                && (row.freq_hz - candidate.freq_hz).abs() <= 5.0
-                && (row.dt_sec - candidate.dt_sec).abs() <= 0.3
-        }) {
+        if let Some(existing) = self
+            .rows
+            .iter_mut()
+            .find(|row| row.evidence[0].signal().matches(&candidate.signal(), 5.0))
+        {
             if !existing.sources.contains(&candidate.source.family()) {
                 existing.sources.push(candidate.source.family());
                 existing.sources.sort();
             }
-            existing.evidence.push(evidence);
+            existing.evidence.push(candidate);
             existing.confidence = confidence_for(&existing.evidence);
             existing.import_eligible =
                 import_eligible(existing.confidence) && message_eligible(&existing.message);
             return;
         }
 
-        let evidence_vec = vec![evidence];
+        let evidence_vec = vec![candidate];
         let confidence = confidence_for(&evidence_vec);
-        let eligible = import_eligible(confidence) && message_eligible(&candidate.message);
+        let eligible = import_eligible(confidence) && message_eligible(&evidence_vec[0].message);
         self.rows.push(SharedDecode {
-            message: candidate.message,
+            message: evidence_vec[0].message.clone(),
             normalized_message,
-            freq_hz: candidate.freq_hz,
-            dt_sec: candidate.dt_sec,
-            snr_db: candidate.snr_db,
-            sources: vec![candidate.source.family()],
+            freq_hz: evidence_vec[0].freq_hz,
+            dt_sec: evidence_vec[0].dt_sec,
+            snr_db: evidence_vec[0].snr_db,
+            sources: vec![evidence_vec[0].source.family()],
             confidence,
             import_eligible: eligible,
             evidence: evidence_vec,
@@ -254,8 +251,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn evidence_matches_hash_expansion_but_separates_distinct_on_air_hashes() {
+        let mut store = SharedEvidenceStore::new();
+        let mut row = candidate(DecoderId::WSJTX, Provenance::Regular, "JA1AAA <...> -10");
+        for start in [0, 36, 72] {
+            row.tones[start..start + 7].copy_from_slice(&[3, 1, 4, 0, 6, 5, 2]);
+        }
+        store.admit(row.clone());
+        let mut resolved = row.clone();
+        resolved.message = "JA1AAA <K1ABC> -10".into();
+        resolved.source = DecoderId::JTDX;
+        store.admit(resolved);
+        assert_eq!(store.rows()[0].confidence, DecodeConfidence::ConfirmedMulti);
+        row.tones[10] = 3;
+        store.admit(row);
+        assert_eq!(store.rows().len(), 2);
+    }
+
     fn candidate(source: DecoderId, provenance: Provenance, msg: &str) -> SharedDecodeCandidate {
         SharedDecodeCandidate {
+            tones: [0; 79],
+            metadata: None,
             source,
             provenance,
             message: msg.to_string(),

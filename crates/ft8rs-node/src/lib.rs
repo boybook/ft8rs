@@ -38,6 +38,22 @@ pub struct Config {
 
 #[napi(object)]
 pub struct Message {
+    pub fec_method: Option<String>,
+    pub ap_bit_count: Option<u32>,
+    pub message_id: u32,
+    pub payload_bits: Option<String>,
+    pub i3: Option<u32>,
+    pub n3: Option<u32>,
+    pub free_text: Option<bool>,
+    pub special: Option<bool>,
+    pub hash_message: Option<bool>,
+    pub ap_type: Option<i32>,
+    pub hard_errors: Option<u32>,
+    pub dmin: Option<f64>,
+    pub quality: Option<f64>,
+    pub sync: Option<f64>,
+    pub sync_source: Option<String>,
+    pub itone: Option<Vec<i32>>,
     pub text: String,
     pub snr: f64,
     pub delta_time: f64,
@@ -45,9 +61,36 @@ pub struct Message {
     pub provenance: String,
 }
 
+#[napi(object)]
+pub struct Evidence {
+    pub payload_bits: Option<String>,
+    pub hard_errors: Option<u32>,
+    pub dmin: Option<f64>,
+    pub ap_type: Option<i32>,
+    pub fec_method: Option<String>,
+    pub ap_bit_count: Option<u32>,
+    pub quality: Option<f64>,
+    pub source: String,
+    pub provenance: String,
+    pub text: String,
+    pub snr_db: i32,
+    pub delta_frequency: f64,
+    pub delta_time: f64,
+}
+
+#[napi(object)]
+pub struct ConfidenceUpdate {
+    pub message_id: u32,
+    pub confidence: String,
+    pub sources: Vec<String>,
+    pub evidence: Vec<Evidence>,
+    pub import_eligible: bool,
+}
+
 // Rows and the completion marker share one FIFO, including for empty stages.
 #[napi(object)]
 pub struct Event {
+    pub confidence_updates: Option<Vec<ConfidenceUpdate>>,
     pub message: Option<Message>,
     pub processing_time_ms: Option<f64>,
 }
@@ -99,6 +142,7 @@ impl Job {
     fn run(self, receiver: &mut Option<Receiver>) {
         let start = Instant::now();
         let notify = self.notify;
+        let mut updates = None;
         let result = guarded(receiver, &self.token, |receiver| {
             Receiver::decode(
                 receiver,
@@ -111,7 +155,8 @@ impl Job {
                         return Err("decode cancelled".into());
                     }
                     let event = Event {
-                        message: Some(Message::from(row)),
+                        message: Some(row),
+                        confidence_updates: None,
                         processing_time_ms: None,
                     };
                     match notify.call(Ok(event), ThreadsafeFunctionCallMode::NonBlocking) {
@@ -119,10 +164,15 @@ impl Job {
                         _ => Err("Node callback unavailable".into()),
                     }
                 },
-            )
+            )?;
+            if self.stage == 50 {
+                updates = receiver.as_ref().and_then(Receiver::updates);
+            }
+            Ok(())
         });
         let done = result.map(|()| Event {
             message: None,
+            confidence_updates: updates,
             processing_time_ms: Some(start.elapsed().as_secs_f64() * 1000.0),
         });
         notify.call(

@@ -76,6 +76,7 @@ mod tests {
     fn provenance_tags_are_suffixes_and_never_change_payload() {
         let time = SlotTimestamp::parse("261029_120000").unwrap();
         let row = StreamDecodedMessage {
+            metadata: None,
             freq: 1000.0,
             dt: 0.1,
             snr: -20.0,

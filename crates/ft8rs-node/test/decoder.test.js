@@ -219,3 +219,49 @@ test('rejected jobs and throwing callbacks release the lane after draining', asy
   assert.deepEqual((await pool.decode(new Float32Array(180000), options)).newMessages, []);
   pool.close();
 });
+
+test('Hybrid returns final session-scoped evidence without replay or synthetic measurements', async t => {
+  const pool = new DecoderPool();
+  t.after(() => pool.close());
+  for (const seconds of [0, 15]) {
+    const session = pool.beginDecodeSession({
+      ...options, sessionId: String(seconds), slotUtcSeconds: options.slotUtcSeconds + seconds,
+      profile: 'hybrid', streamId: 'same-band',
+    });
+    try {
+      const early = await session.decodeStage(pcm.subarray(0, lengths[41]), 41);
+      assert.ok(early.newMessages.length > 0);
+      assert.equal(early.confidenceUpdates, undefined);
+      const final = await session.decodeStage(pcm.subarray(0, lengths[50]), 50);
+      const rows = [...early.newMessages, ...final.newMessages];
+      assert.deepEqual(rows.map(m => m.messageId), rows.map((_, i) => i));
+      const updates = final.confidenceUpdates;
+      assert.ok(updates.some(u => u.messageId < early.newMessages.length));
+      assert.equal(new Set(updates.map(u => u.messageId)).size, updates.length);
+      assert.ok(updates.some(u => u.evidence.some(e => Number.isFinite(e.quality))));
+      assert.ok(updates.some(u => u.evidence.some(e => e.fecMethod && e.apBitCount === 0)));
+      for (const update of updates) {
+        for (const e of update.evidence.filter(item => item.fecMethod)) {
+          assert.match(e.payloadBits, /^[01]{77}$/);
+          assert.equal(e.fecMethod, e.dmin === undefined ? 'bp' : 'osd');
+          assert.ok(Number.isInteger(e.hardErrors) && Number.isInteger(e.apBitCount));
+        }
+        const row = rows[update.messageId];
+        assert.ok(update.evidence.some(e => e.deltaFrequency === row.deltaFrequency && e.deltaTime === row.deltaTime));
+        assert.equal(typeof update.confidence, 'string');
+      }
+      for (const row of rows) {
+        assert.equal(row.confidence, undefined);
+        if (row.syncSource === 'wsjtx') assert.equal(row.quality, undefined);
+        if (row.itone) assert.ok(row.itone.length === 79 && row.itone.some(Boolean));
+        if (row.payloadBits) {
+          assert.match(row.payloadBits, /^[01]{77}$/);
+          assert.equal(row.i3, parseInt(row.payloadBits.slice(74), 2));
+          assert.equal(row.n3, row.i3 === 0 ? parseInt(row.payloadBits.slice(71, 74), 2) : undefined);
+        }
+      }
+    } finally {
+      session.endDecodeSession();
+    }
+  }
+});

@@ -457,6 +457,7 @@ pub(super) fn decoded_to_result(
     config: &StreamDecodeConfig,
     book: &HashCallBook,
     iaptype: i32,
+    mask: &[i8],
     isubp2: usize,
 ) -> Option<Ft8bDecodeResult> {
     if decoded_all_zero(&decoded) {
@@ -531,6 +532,17 @@ pub(super) fn decoded_to_result(
         l_special = parsed_special;
     }
     Some(Ft8bDecodeResult {
+        metadata: crate::stream::session::DecodeMetadata {
+            payload: decoded.message77.to_vec(),
+            ap_bit_count: Some(mask.iter().filter(|&&v| v != 0).count() as u32),
+            hard_errors: u32::try_from(decoded.nharderror).ok(),
+            dmin: decoded.osd.then_some(decoded.dmin),
+            quality: Some(quality),
+            ap_type: (iaptype > 0).then_some(iaptype),
+            special: Some(l_special),
+            hash_message: Some(l_hashmsg),
+            sync_source: Some("jtdx".into()),
+        },
         msg37: msg,
         msg37_2,
         l_free_text,
@@ -609,6 +621,13 @@ pub(super) fn decoded_bits_to_result(
         return None;
     }
     Some(Ft8bDecodeResult {
+        metadata: crate::stream::session::DecodeMetadata {
+            payload: message77.to_vec(),
+            special: Some(l_special),
+            hash_message: Some(l_hashmsg),
+            sync_source: Some("jtdx".into()),
+            ..Default::default()
+        },
         msg37: msg,
         msg37_2: String::new(),
         l_free_text,

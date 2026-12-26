@@ -1143,6 +1143,10 @@ fn emit_fit(
     emit: &mut dyn FnMut(&StreamDecodedMessage),
 ) {
     emit(&StreamDecodedMessage {
+        metadata: Some(crate::stream::session::DecodeMetadata {
+            sync_source: Some("experiment-fit".into()),
+            ..Default::default()
+        }),
         freq: fit.f,
         dt: fit.dt,
         snr: 10.0 * (fit.score / (12.64 * 2500.0)).log10(),
